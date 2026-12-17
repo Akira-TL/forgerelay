@@ -38,6 +38,9 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
       ...(typeof argumentsValue.model === "string" ? { model: argumentsValue.model } : {}),
       ...(typeof argumentsValue.thinking === "string" ? { thinking: argumentsValue.thinking } : {}),
       ...(typeof argumentsValue.prompt === "string" ? { promptLength: argumentsValue.prompt.length } : {}),
+      ...(typeof argumentsValue.runId === "string" ? { runId: argumentsValue.runId } : {}),
+      ...(typeof argumentsValue.cursor === "number" ? { cursor: argumentsValue.cursor } : {}),
+      ...(typeof argumentsValue.limit === "number" ? { limit: argumentsValue.limit } : {}),
     },
   };
 }
@@ -157,6 +160,14 @@ function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Rec
   for (const key of ["run", "activeRun", "latestRun"] as const) {
     const run = isAuditRecord(result[key]) ? result[key] : undefined;
     if (run) summary[key] = { id: run.id, status: run.status };
+  }
+  if (result.operation === "events") {
+    if (typeof result.sessionId === "string") summary.sessionId = result.sessionId;
+    summary.availability = result.availability;
+    if (Array.isArray(result.events)) {
+      summary.eventCount = result.events.length;
+      summary.nextCursor = result.nextCursor;
+    }
   }
   if (Array.isArray(result.sessions)) {
     summary.sessions = result.sessions.flatMap((entry) => {

@@ -24,6 +24,7 @@ import {
   externalMcpCapabilityDefinitions,
   type ExternalMcpCapabilityDependency,
 } from "./capabilities/external-mcp.js";
+import { MAX_SUBAGENT_RUN_EVENT_READ_LIMIT } from "../../../subagents/sessions/run-events.js";
 export type CapabilityErrorCode =
   | "unknown_capability"
   | "capability_unavailable"
@@ -216,7 +217,8 @@ export type SubagentSessionCapabilityInput =
   | {
       operation: "list";
     }
-  | ExternalProviderSessionOperationInput;
+  | ExternalProviderSessionOperationInput
+  | { operation: "events"; sessionId: string; runId?: string; cursor?: number; limit?: number };
 
 export interface CapabilityRegistryDependencies {
   inspectHooks: (workspaceRoot: string) => Promise<{
@@ -541,6 +543,13 @@ export function createCapabilityRegistry(
     }).strict(),
     z.object({ operation: z.literal("list") }).strict(),
     ...externalProviderSessionInputSchemas,
+    z.object({
+      operation: z.literal("events"),
+      sessionId: z.string().min(1),
+      runId: z.string().min(1).optional(),
+      cursor: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(MAX_SUBAGENT_RUN_EVENT_READ_LIMIT).optional(),
+    }).strict(),
   ]);
   const codeIntelligenceInput = z.discriminatedUnion("operation", [
     z.object({ operation: z.literal("definition"), ...positionInput }).strict(),

@@ -25,6 +25,7 @@ import {
   type SubagentLaunchRequest,
   type SubagentRunOwner,
 } from "./manager.js";
+import { readSubagentRunEvents } from "./run-events.js";
 import type { SubagentRunSummary, SubagentSession } from "./store.js";
 
 export interface SubagentSessionCapabilityOptions {
@@ -149,6 +150,8 @@ export class SubagentSessionCapability {
               sessions: manager.list({ workspaceId: context.workspaceId }).map(publicSessionSummary),
             },
           };
+        case "events":
+          return { value: this.events(manager, input, context.workspaceId) };
       }
     } catch (error) {
       if (error instanceof SubagentSessionError) {
@@ -236,6 +239,45 @@ export class SubagentSessionCapability {
       operation: "stop",
       session: publicSession(session),
       ...(session.latestRun?.id === activeRun.id ? { run: publicRun(session.latestRun) } : {}),
+    };
+  }
+
+  private events(
+    manager: SubagentSessionManager,
+    input: Extract<SubagentSessionCapabilityInput, { operation: "events" }>,
+    workspaceId: string,
+  ): Record<string, unknown> {
+    const session = manager.get(input.sessionId, { workspaceId });
+    if (!session) {
+      throw new SubagentSessionError(
+        "subagent.session_not_found",
+        `Unknown Subagent Session in this Workspace: ${input.sessionId}`,
+      );
+    }
+    const read = readSubagentRunEvents(this.config.stateDir, session, {
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    });
+    if (read.kind === "run_not_found") {
+      throw new SubagentSessionError(
+        "subagent.run_not_found",
+        read.runId
+          ? `Run ${read.runId} is not the active or latest Run of Subagent Session ${session.id}.`
+          : `Subagent Session ${session.id} has no Run.`,
+      );
+    }
+    const base = { operation: "events", sessionId: session.id, run: publicRun(read.run) };
+    if (read.availability === "unavailable") {
+      return { ...base, availability: "unavailable", reason: read.reason };
+    }
+    return {
+      ...base,
+      availability: "available",
+      events: read.slice.events,
+      nextCursor: read.slice.nextCursor,
+      hasMore: read.slice.hasMore,
+      limitReached: read.slice.limitReached,
     };
   }
 
@@ -369,6 +411,7 @@ function currentRunId(result: unknown): string | undefined {
   if (typeof structured !== "object" || structured === null) return undefined;
   const capabilityResult = (structured as { result?: unknown }).result;
   if (typeof capabilityResult !== "object" || capabilityResult === null) return undefined;
+  if ((capabilityResult as { operation?: unknown }).operation === "events") return undefined;
   const run = (capabilityResult as { run?: unknown }).run;
   if (typeof run !== "object" || run === null) return undefined;
   const id = (run as { id?: unknown }).id;

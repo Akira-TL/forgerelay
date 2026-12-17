@@ -22,7 +22,7 @@ name = subagent.session
 action = run
 ```
 
-当前支持七个 operation：
+当前支持八个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
@@ -30,7 +30,8 @@ action = run
 - `list`：列出当前 Workspace 拥有的 Session 摘要；
 - `stop`：取消当前 active Run，但保留 Session；
 - `delete`：显式删除 idle Session 的 ForgeRelay coordination state；
-- `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）。
+- `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）；
+- `events`：按游标读取 active Run 或 latest Run 的归一化事件。
 
 `subagent.session` 不支持 `batch.execute`。
 
@@ -96,11 +97,31 @@ Session 受实际 Execution Workspace 所有权约束；Session ID 不是跨 Wor
 
 Session 返回中会给出 `continuationSupported` 与 `resumable`；`open_workspace` 的 provider metadata 也会明确给出 `continuationSupported`。不要用新的 Core MCP tool 绕过 Capability Gateway。
 
+## events
+
+Run 进行中或结束后，可以按游标读取它的归一化事件，跟进进度而不必只等最终结果：
+
+```json
+{
+  "operation": "events",
+  "sessionId": "agt_...",
+  "cursor": 0
+}
+```
+
+- 默认读取 active Run，没有 active Run 时读取 latest Run；可用 `runId` 指定，但只接受这两个 Run，其他 Run 返回 `subagent.run_not_found`。
+- 事件类型为 `message`、`tool_call`、`tool_result`、`error`，每条带递增的 `sequence` 和时间 `at`；内容按条限界，被截断的事件带 `truncated: true`。
+- 把返回的 `nextCursor` 作为下一次的 `cursor`；`limit` 默认 50、上限 200。`hasMore` 为真时还有已存储的事件可读；`limitReached` 为真表示该 Run 的事件已达上限，之后的事件未保存。
+- 返回值中的 `run.status` 不再是 `running` 且 `hasMore` 为假时，可以停止读取。
+- provider 不产出结构化输出时返回 `availability: "unavailable"` 和 `reason`，不返回事件列表。当前只有 Claude 产出事件。
+
+和 `status` 一样，用有节制的间隔读取，不要高频短轮询。
+
 ## stop / delete
 
 `stop` 只取消当前 active Run，并等待 provider execution 真正观察取消后才返回。取消完成后 Run 状态为 `cancelled`，Session 回到 `idle`；如果已有 provider continuation identity，之后仍可 `resume`。对 idle Session 调用 `stop` 是幂等的。
 
-`delete` 只允许 idle Session。它只删除 ForgeRelay 的 Session mapping 和尚未领取的 delivery mailbox，不删除或修改 Claude Code、Codex、OpenCode、Pi、Cursor/Copilot 等 provider-native conversation/session history。ForgeRelay 不自动清理 Subagent Session；只有显式 `delete` 才删除协调状态。
+`delete` 只允许 idle Session。它只删除 ForgeRelay 的 Session mapping、尚未领取的 delivery mailbox 和保留的 Run 事件，不删除或修改 Claude Code、Codex、OpenCode、Pi、Cursor/Copilot 等 provider-native conversation/session history。ForgeRelay 不自动清理 Subagent Session；只有显式 `delete` 才删除协调状态。
 
 ## discover：外部 provider 会话
 
@@ -154,12 +175,14 @@ ForgeRelay 不把以下内容保存进 Subagent Session SQLite 或 Activity Audi
 
 - delegated prompt；
 - profile body；
-- provider transcript/messages/events/items；
+- provider transcript/messages/events/items 原文；
 - final response 正文；
 - 完整 Hook report 历史；
 - 完整 Subagent Run 历史。
 
 Activity 只保留操作摘要；delivery mailbox 只用于尚未交付的 bounded completion，不是 conversation/history store。
+
+`events` 读取的是适配器从 provider 结构化输出归一化、再经限界的 Run 事件，不是 provider transcript 副本。每个 Session 只保留最新一个 Run 的事件，新 Run 开始时替换，删除 Session 时一并删除；这些事件不写入 Activity Audit。
 
 ## Hooks
 

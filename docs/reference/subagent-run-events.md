@@ -1,6 +1,6 @@
 # Subagent Run 事件
 
-ForgeRelay 自己执行的 Subagent Run 在运行期间产出与提供方无关的归一化事件，核心层存储这些事件并按游标提供读取。来源规格见议题 #342 的 Run observation 部分与 ADR-0010 调研结论第 5 条；实现议题为 #350。
+ForgeRelay 自己执行的 Subagent Run 在运行期间产出与提供方无关的归一化事件，Host 通过 `subagent.session` 的 `events` 操作按游标读取，不必只等最终结果。来源规格见议题 #342 的 Run observation 部分与 ADR-0010 调研结论第 5 条；实现议题为 #350。
 
 ## 分层
 
@@ -38,3 +38,9 @@ Claude 以 `--print --output-format stream-json --verbose` 运行。每一行 JS
 - 每条事件的 `text`、`message` 上限 8 KiB；`input`、`output` 序列化后上限 8 KiB，超出时以截断后的 JSON 文本保存；标识符上限 256 字节。发生截断的事件带 `truncated: true`。
 - 每个 Run 最多保存 1000 条事件，之后的事件被丢弃，读取结果中 `limitReached` 为真。
 - 每个 Subagent Session 只保留最新一个 Run 的事件：新 Run 开始记录时删除同一 Session 其他 Run 的事件；删除 Session 时通过外键级联删除。事件不写入 Activity 审计，也不是 provider transcript 的副本。
+
+## 读取
+
+`events` 操作读取当前 Workspace 中一个 Session 的 active Run，没有 active Run 时读取 latest Run；也可以显式给出 `runId`，但只接受该 Session 的 active 或 latest Run，其他值返回 `subagent.run_not_found`。`cursor` 是上次返回的 `nextCursor`（首次省略或为 0），`limit` 默认 50、上限 200。返回值包含 Run 状态，Host 在 Run 结束且 `hasMore` 为假时即可停止读取。
+
+`events` 的响应不会阻止该 Run 的完成结果随同一响应交付（其他携带 `run` 的操作会把本 Run 排除在当次交付之外）。Activity 审计只记录 `sessionId`、Run、`availability`、事件条数与 `nextCursor`，不记录事件内容。

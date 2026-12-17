@@ -60,7 +60,8 @@ export type SubagentSessionErrorCode =
   | "subagent.busy"
   | "subagent.cancel_unavailable"
   | "subagent.continuation_unsupported"
-  | "subagent.continuation_unavailable";
+  | "subagent.continuation_unavailable"
+  | "subagent.run_not_found";
 
 export class SubagentSessionError extends Error {
   constructor(
