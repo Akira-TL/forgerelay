@@ -29,15 +29,15 @@
 
 `SubagentProviderAdapter.externalSessions` 是可选的 `ExternalProviderSessionCapability`，其中五个部分分别可选：
 
-- `discover`：列出与给定 Workspace 相关的会话，返回每个会话的提供方会话 ID、工作目录、名称、持有状态与忙闲状态；
+- `discover`：列出与给定 Workspace 相关的会话，返回每个会话的提供方会话 ID、工作目录、名称、持有状态与忙闲状态。只能列出其中一部分时（例如列出未被持有会话所需的组件缺失），返回已列出的会话并附 `incomplete: { reason }`，不得悄悄返回不完整的列表；`incomplete` 只用于说明未被持有的会话列不全，被持有的会话必须完整列出，否则应按持有状态无法判定处理；
 - `holderStatus`：判定单个会话当前是否被持有、是否忙；绑定与已绑定 Session 的续接都依赖它；
-- `readRecord`：按提供方会话 ID 读取会话记录，返回工作目录、标题、创建与更新时间、记录条目总数，以及最近的至多 `maxEntries` 条条目；会话不存在时返回 `undefined`。条目沿用 Subagent Run 事件的形状（`message`、`tool_call`、`tool_result`、`error`），另带可选的时间 `at`；
+- `readRecord`：按提供方会话 ID 读取会话记录，返回工作目录、标题、创建与更新时间、记录条目总数，以及最近的至多 `maxEntries` 条条目；会话不存在时返回 `undefined`；当前环境无法读取任何记录（例如所需组件未安装）时抛出 `ExternalProviderSessionUnsupportedError` 并写明原因，不得返回 `undefined`。条目沿用 Subagent Run 事件的形状（`message`、`tool_call`、`tool_result`、`error`），另带可选的时间 `at`；
 - `deliver`：向被持有的会话投递一条消息，返回 `delivered`、`held`、`refused` 或 `unsupported`，可附提供方原因与投递后观察到的持有状态；
 - `stop`：停止一个被持有的会话，返回 `stopped` 或 `unsupported`，可附提供方原因与停止后观察到的持有状态。提供方对该会话没有公开停止接口时返回 `unsupported`，不抛错；停止命令本身失败时抛出原始错误。停止不得删除提供方的会话或会话记录。
 
 `SubagentProviderAdapter.run` 续接一个提供方会话时，若提供方以原子方式拒绝了这次续接、理由是该会话已有别的写入者，适配器抛出与提供方无关的 `SubagentProviderSessionHeldError`（`src/subagents/providers/contract.ts`）。适配器只在能可靠识别提供方的冲突输出时这样做，其他失败照常抛出原始错误。
 
-核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`。
+核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`；`readRecord` 抛出 `ExternalProviderSessionUnsupportedError` 时，核心转换为 `subagent.external_session_unsupported`，错误信息附带适配器给出的原因。
 
 ## 访问级别
 
@@ -51,7 +51,7 @@
 - 持有与忙闲状态每次调用都向适配器重新取得，只出现在返回结果中，不写入 Subagent Session 记录，也不创建 Subagent Session。
 - 每次调用（包括被拒绝的调用）都作为一条 `capability` Activity 记录。请求摘要含 `operation` 与 `provider`；成功结果只记录提供方、访问级别以及每个会话的提供方会话 ID、持有状态和忙闲状态，不记录会话名称与工作目录。
 
-返回结果中的 `status` 为 `busy`、`idle` 或 `unknown`；提供方给出其他状态值时为 `unknown`，原值放在 `providerStatus`。
+返回结果中的 `status` 为 `busy`、`idle` 或 `unknown`；提供方给出其他状态值时为 `unknown`，原值放在 `providerStatus`。适配器报告列表不完整时，结果另带 `incomplete: { reason }`，`sessions` 中只有被持有的会话（以及适配器能列出的其他会话）。
 
 ## 投递操作
 
@@ -59,7 +59,7 @@
 
 1. 适配器缺少 `deliver` 或 `discover` 时返回 `subagent.external_session_unsupported`；
 2. 访问级别低于 `write` 时返回 `subagent.external_session_disabled`；
-3. 重新执行一次发现，目标不在结果中或工作目录不在当前 Workspace 内时返回 `subagent.external_session_not_found`；目标未被持有时返回 `subagent.external_session_not_held`；
+3. 重新执行一次发现，目标不在结果中或工作目录不在当前 Workspace 内时返回 `subagent.external_session_not_found`；目标未被持有时返回 `subagent.external_session_not_held`。发现结果带 `incomplete` 且目标不在结果中时，由于被持有的会话总是完整列出，目标必然未被持有，返回 `subagent.external_session_not_held`；
 4. 调用适配器投递，返回 `outcome`、提供方原因 `reason`（如有）与投递后观察到的 `observed`（`held`、`status`，以及必要时的 `providerStatus`）。
 
 投递只是发送：不创建 Subagent Session，不创建 Subagent Run，结果中没有 Session 或 Run ID。对未被持有的会话不提供投递，也不以续接作为退路；ForgeRelay 不重试被扣留或被拒绝的消息。
@@ -75,7 +75,7 @@
 3. 提供方支持续接，否则 `subagent.continuation_unsupported`；
 4. `target`（默认取 provider 名）解析到的 profile 或 provider 与 `provider` 一致，否则 `invalid_arguments`；
 5. 没有任何 Subagent Session 已经以同一提供方和同一外部 ID 作为 `providerSessionId`（跨 Workspace 也算），否则 `subagent.external_session_already_bound`。这同样阻止把 ForgeRelay 自己 `start` 产生的提供方会话再绑定一次；
-6. 通过 `discover` 找到该会话，且其工作目录按发现操作的规则位于当前 Workspace 内，否则 `subagent.external_session_not_found`；
+6. 通过 `discover` 找到该会话，且其工作目录按发现操作的规则位于当前 Workspace 内，否则 `subagent.external_session_not_found`。发现结果带 `incomplete` 且目标不在结果中时，返回 `subagent.external_session_unsupported`，错误信息附带 `incomplete.reason`：此时无法确认该会话是否存在，但能确定它不在被持有的会话中；
 7. 发现结果与 `holderStatus` 都显示未被持有，否则 `subagent.external_session_held`；适配器无法判定时 `subagent.external_session_holder_unknown`。
 
 全部满足后创建 idle 的 Subagent Session：`providerSessionId` 为外部 ID，`profileName`、`provider`、`model`、`thinking` 取自解析结果并在此后保持不变。绑定不启动 Subagent Run，也不注入 profile body：外部会话已有自己的上下文，`resume` 本来就不重新注入 profile body。
@@ -104,7 +104,7 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 
 1. 适配器缺少 `stop` 或 `discover` 时返回 `subagent.external_session_unsupported`；
 2. 访问级别低于 `write` 时返回 `subagent.external_session_disabled`；
-3. 重新执行一次发现，目标不在结果中或工作目录不在当前 Workspace 内时返回 `subagent.external_session_not_found`；目标未被持有时返回 `subagent.external_session_not_held`；无法判定持有状态时返回 `subagent.external_session_holder_unknown`；
+3. 重新执行一次发现，目标不在结果中或工作目录不在当前 Workspace 内时返回 `subagent.external_session_not_found`；目标未被持有时返回 `subagent.external_session_not_held`（发现结果带 `incomplete` 且目标不在结果中时同样如此）；无法判定持有状态时返回 `subagent.external_session_holder_unknown`；
 4. 调用适配器停止，返回 `outcome`（`stopped` 或 `unsupported`）、提供方原因 `reason`（如有）与停止后观察到的 `observed`。适配器抛出的其他错误按 Capability 通用规则成为 `execution_failed`，错误信息保留提供方输出。
 
 停止不创建 Subagent Session，不创建 Subagent Run，结果中没有 Session 或 Run ID；未被持有的会话不提供停止，应绑定后用 `stop` 管理 ForgeRelay 自己的执行。
@@ -137,7 +137,27 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 - `listSessions()` 不带目录参数时会扫描所有项目目录，每个会话文件只读取头尾元数据。会话数量很多时发现会相应变慢。
 - 会话记录通过 SDK 的 `getSessionInfo()` 与 `getSessionMessages()` 读取，不直接解析 JSONL。`getSessionInfo()` 提供工作目录、标题（用户设置的标题，否则为 SDK 给出的摘要，通常是首条提示）、创建时间与最后修改时间；没有工作目录的会话视为不存在。`getSessionMessages()` 按会话链返回用户与助手消息，适配器用与 Subagent Run 事件相同的 `normalizeClaudeStreamRecord` 转成条目，并带上消息的 `timestamp`。提供方会话 ID 不是 UUID 时直接视为不存在，不交给 SDK。
 - SDK 读取会话时总是读取并解析整个会话文件，`maxEntries` 只限制返回给核心的条目数，不限制读取量。
-- `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external/boundaries.test.ts` 断言其他源码文件都不导入它。该包通过可选依赖附带各平台的 Claude Code 可执行文件，安装体积因此增大；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
+- `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external/boundaries.test.ts` 断言其他源码文件都不导入它，且任何文件都不以静态方式（`import ... from`）在运行时加载它。该包通过可选依赖附带各平台的 Claude Code 可执行文件（linux-x64 约 303 MB）；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
+
+### 可选的 Claude Agent SDK
+
+`@anthropic-ai/claude-agent-sdk` 是可选 peer 依赖（`peerDependencies` 加 `peerDependenciesMeta.optional`），安装 ForgeRelay 时默认不安装。本仓库的开发与测试通过 `devDependencies` 安装它。需要下列能力的用户自行把它安装到 ForgeRelay 能解析到的位置，然后重启 ForgeRelay：
+
+- 全局安装的 ForgeRelay：`npm install -g @anthropic-ai/claude-agent-sdk`。Node 从 ForgeRelay 包目录逐级向上查找 `node_modules`，会找到同一全局前缀下的这个包；
+- 通过 `npx` 运行：`npx -p @akira-tl/forgerelay -p @anthropic-ai/claude-agent-sdk forgerelay serve`，两个包装进同一个临时目录；
+- 作为项目依赖安装：在同一项目中 `npm install @anthropic-ai/claude-agent-sdk`。
+
+动态导入失败、错误码为 `ERR_MODULE_NOT_FOUND`（或 `MODULE_NOT_FOUND`）且错误信息指向 `'@anthropic-ai/claude-agent-sdk'` 本身时，适配器认定为“未安装”。SDK 已安装但其内部依赖缺失、或 SDK 运行时抛出的其他错误，仍作为原始错误报告。适配器通过构造参数接受 SDK 加载函数，测试据此模拟未安装，而不卸载这个包。
+
+未安装时各操作的行为：
+
+| 操作 | 行为 |
+| --- | --- |
+| `discover` | 仍通过 `claude agents --json` 列出被持有的会话；结果带 `incomplete.reason`，说明未被持有的会话无法列出以及需要安装的包。 |
+| `read` | 对任何会话（被持有或未被持有）都返回 `subagent.external_session_unsupported`，错误信息写明需要安装 `@anthropic-ai/claude-agent-sdk`；不返回 `subagent.external_session_not_found`。 |
+| `bind` | 被持有的会话照常返回 `subagent.external_session_held`；不在被持有会话中的 ID 返回 `subagent.external_session_unsupported` 并附原因，不返回 `subagent.external_session_not_found`。 |
+| `deliver`、`stop_external` | 不依赖 SDK，行为不变；不在被持有会话中的 ID 返回 `subagent.external_session_not_held`。 |
+| 已绑定 Session 的 `resume` 复查 | 只用 `claude agents --json`，不依赖 SDK。 |
 
 ### 投递
 

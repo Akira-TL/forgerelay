@@ -28,6 +28,8 @@ Use `npx @akira-tl/forgerelay init --advanced` for the small set of common advan
 
 `init --force` updates setup-owned fields only. It does not migrate legacy configuration or erase unrelated advanced settings.
 
+The optional package `@anthropic-ai/claude-agent-sdk` is not installed with ForgeRelay. Install it only if you enable Claude External Provider Sessions and need to read Claude session records or list and bind Claude sessions that no process holds; see [External Provider Sessions](configuration.md#external-provider-sessions).
+
 ### Project roots
 
 Choose only the folders the connected MCP host should be able to open.

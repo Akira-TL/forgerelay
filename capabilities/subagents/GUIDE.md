@@ -146,6 +146,8 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 - `status`：`busy`、`idle` 或 `unknown`，provider 的原始状态值不属于前两者时另给 `providerStatus`；
 - `startedAt`（provider 提供时）。
 
+结果带 `incomplete: { reason }` 时，列表不完整：`sessions` 只含 provider 能列出的会话（被持有的会话总是完整列出），未被持有的会话没有列出。不要据此告诉用户“没有其他会话”，而是转述 `reason`，其中写明缺少什么、需要用户做什么。Claude Code 在用户没有安装可选包 `@anthropic-ai/claude-agent-sdk` 时就是这种情况；不要自行安装它。
+
 只返回工作目录位于当前 Workspace 内的会话；复合 Workspace 需指定成员，按成员各自判定。`held` 与 `status` 是调用时的即时观察，不写入 Subagent Session，下一次操作前需要重新 `discover`。`discover` 不创建 Subagent Session，也不在 `list` 中出现。
 
 错误：
@@ -178,7 +180,7 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 错误：
 
 - `subagent.external_session_not_found`：会话不存在，或它的工作目录不在当前 Workspace 内。
-- `subagent.external_session_unsupported`：该 provider 不支持读取会话记录（当前只有 Claude Code 支持）。
+- `subagent.external_session_unsupported`：该 provider 不支持读取会话记录（当前只有 Claude Code 支持），或当前环境缺少读取所需的组件，错误信息给出原因。Claude Code 读取记录需要用户自行安装可选包 `@anthropic-ai/claude-agent-sdk`；未安装时对任何会话都返回这个错误，不表示会话不存在。
 - `subagent.external_session_disabled`：该 provider 的设置为 `off`。
 
 ## deliver：向被持有的外部会话投递消息
@@ -276,6 +278,7 @@ Codex 线程：守护进程未加载的线程，ForgeRelay 在 Linux（包括 WS
 
 - `subagent.external_session_disabled`：设置不是 `write`（`bind`，以及已绑定 Session 的 `resume`）。
 - `subagent.external_session_not_found`：当前 Workspace 内找不到该会话。
+- `subagent.external_session_unsupported`：provider 不支持绑定；或 `discover` 的结果不完整（带 `incomplete`），目标不在可列出的会话中，因而无法确认并绑定，错误信息给出原因。Claude Code 未安装可选包 `@anthropic-ai/claude-agent-sdk` 时，未被持有的会话都会这样报告。
 - `subagent.external_session_held`：会话正被其他进程持有，绑定或续接被拒绝。
 - `subagent.external_session_holder_unknown`：无法判定持有状态，操作被拒绝。
 - `subagent.external_session_already_bound`：该会话已经绑定为某个 Subagent Session；同一 Workspace 内会给出该 Session ID。

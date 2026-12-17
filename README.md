@@ -55,6 +55,8 @@ http://127.0.0.1:7676/mcp
 
 `forgerelay init` 会让你选择允许访问的项目目录，并生成 Owner password。第一次连接 MCP Host 时，用这个密码批准客户端。
 
+读取 Claude Code 会话记录、列出或绑定未被持有的 Claude Code 会话需要可选包 `@anthropic-ai/claude-agent-sdk`，它不随 ForgeRelay 安装；需要时执行 `npm install -g @anthropic-ai/claude-agent-sdk` 后重启 ForgeRelay，详见 [配置说明](docs/configuration.md#external-provider-sessions)。
+
 检查当前实际生效的配置和 Shell：
 
 ```bash
@@ -178,6 +180,8 @@ http://127.0.0.1:7676/mcp
 ```
 
 `forgerelay init` asks which project roots may be opened and generates an Owner password. Use that password to approve an MCP client on its first connection.
+
+Reading Claude Code session records, and listing or binding Claude Code sessions that no process holds, needs the optional package `@anthropic-ai/claude-agent-sdk`, which is not installed with ForgeRelay. Install it with `npm install -g @anthropic-ai/claude-agent-sdk` and restart ForgeRelay when you need it; see [Configuration](docs/configuration.md#external-provider-sessions).
 
 To see the configuration and Command Shell Runtime ForgeRelay actually resolved:
 

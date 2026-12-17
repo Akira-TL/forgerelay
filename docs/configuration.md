@@ -993,9 +993,26 @@ not implement an operation report `subagent.external_session_unsupported`
 regardless of the setting.
 
 Claude Code discovery runs `claude agents --json` (honouring `CLAUDE_COMMAND`)
-for held sessions and lists session file names under
-`$CLAUDE_CONFIG_DIR/projects/` (default `~/.claude/projects/`) for sessions that
-no process holds. ForgeRelay does not read the content of those files.
+for held sessions. Sessions that no process holds are listed, and session
+records are read, through `@anthropic-ai/claude-agent-sdk`, which reads the
+session files under `$CLAUDE_CONFIG_DIR/projects/` (default
+`~/.claude/projects/`).
+
+`@anthropic-ai/claude-agent-sdk` is an optional peer dependency and is not
+installed with ForgeRelay, because it ships a platform-specific Claude Code
+executable of roughly 300 MB. Install it yourself where ForgeRelay can resolve
+it, then restart ForgeRelay, if you need any of the following for Claude:
+
+- `read` of a Claude session record;
+- `discover` of Claude sessions that no process holds;
+- `bind` of a Claude session (only sessions that no process holds can be bound).
+
+For a global install use `npm install -g @anthropic-ai/claude-agent-sdk`; with
+`npx`, run `npx -p @akira-tl/forgerelay -p @anthropic-ai/claude-agent-sdk
+forgerelay serve`. Without it, `discover` still lists held sessions and marks
+the result with `incomplete.reason`, `read` and `bind` of an unlisted session
+report `subagent.external_session_unsupported` with the reason, and `deliver`,
+`stop_external`, and the holder check before `resume` work unchanged.
 
 Claude Code delivery (`deliver`, `write` level) reads the target process record
 under `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` and writes one message line to the

@@ -30,7 +30,7 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 5. **运行过程观察与本 ADR 合并设计。** ForgeRelay 自己执行的续接，其事件挂在 Subagent Run 上；被持有会话的过程只从会话记录读取，不复制进 Activity 审计。
 6. **默认关闭，按 provider 分两级开启。** 外部会话控制按 provider 在配置中开启，默认关闭；分“只读”（发现、读取状态与记录）与“写入”（投递、续接、停止）两级，写入级包含只读级。开启即视为用户确认风险，之后不逐次审批。provider 自身的入站控制（如 Claude Code 的 `crossSessionInbound`、`dialogExpiry`）照常生效。
 7. **接受 Claude 消息帧格式依赖，并做版本门控。** 向 Claude 会话收件套接字投递时，使用调研得到的消息行格式。只在会话声明的 `peerProtocol` 属于 adapter 已验证的版本时投递，其他版本明确返回不支持；集成测试覆盖该格式。
-8. **引入 `@anthropic-ai/claude-agent-sdk` 读取 Claude 会话记录。** 依赖只在 Claude adapter 中使用，不进入核心领域模型。
+8. **通过可选 peer 依赖 `@anthropic-ai/claude-agent-sdk` 读取 Claude 会话记录。** 该包在 `peerDependencies` 中标为可选，默认不随 ForgeRelay 安装，需要的用户自行安装：它通过可选依赖附带各平台的 Claude Code 可执行文件（linux-x64 约 303 MB），会使 ForgeRelay 的安装体积约增加一倍，而 ForgeRelay 只用其中直接读取会话文件的 `listSessions()`、`getSessionInfo()`、`getSessionMessages()`。依赖只在 Claude adapter 中动态导入，不进入核心领域模型。未安装时，读取 Claude 会话记录返回不支持并说明原因；发现仍列出被持有的会话，但结果标明未被持有的会话无法列出，因而这些会话也无法绑定；投递、停止与被持有会话的发现不依赖它。
 
 ## 调研计划
 
