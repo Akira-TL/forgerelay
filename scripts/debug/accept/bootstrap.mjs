@@ -159,13 +159,10 @@ export async function runBootstrapAcceptance({ server, packageJson, ownerToken, 
   const activityTemplate = readTemplate(24, activityTemplateUri);
   assert.equal(activityTemplate.uri, activityTemplateUri);
   assert.equal(activityTemplate.mimeType, "text/html;profile=mcp-app");
-  assert.match(activityTemplate.text ?? "", /activity-panel-app-[^\"]+\.js/);
+  const inlineScript = activityTemplate.text?.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1] ?? "";
+  assert.ok(inlineScript.trim().length > 0, "activity template must inline the panel module script");
   assert.equal(activityTemplate._meta?.ui?.domain, debugBaseUrl);
   assert.ok(activityTemplate._meta?.ui?.csp?.resourceDomains?.includes(debugBaseUrl));
-  const scriptUrl = activityTemplate.text?.match(/<script type="module" crossorigin src="([^"]+)"/)?.[1];
-  assert.ok(scriptUrl);
-  const scriptAsset = curlRequest({ method: "GET", url: scriptUrl });
-  assert.equal(scriptAsset.status, 200, scriptAsset.body);
 
   pass("MCP App template", activityTemplateUri);
 
