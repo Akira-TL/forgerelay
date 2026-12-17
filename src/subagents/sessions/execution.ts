@@ -4,9 +4,10 @@ import {
   isSubagentProvider,
   type SubagentProvider,
 } from "../profiles.js";
-import type {
-  SubagentRunInput,
-  SubagentRunResult,
+import {
+  SubagentProviderSessionHeldError,
+  type SubagentRunInput,
+  type SubagentRunResult,
 } from "../providers/contract.js";
 import { runSubagentProvider } from "../providers/registry.js";
 import type { SubagentRunEventSink } from "../providers/events/run-events.js";
@@ -38,7 +39,12 @@ export interface SubagentRunCompletion {
   provider: string;
   outcome: Extract<SubagentRunOutcome, "succeeded" | "failed" | "cancelled">;
   error?: string;
+  errorCode?: SubagentRunErrorCode;
 }
+
+export const BOUND_SESSION_HELD_ERROR_CODE = "subagent.external_session_held";
+
+export type SubagentRunErrorCode = typeof BOUND_SESSION_HELD_ERROR_CODE;
 
 export async function executeSubagentRun(
   config: ServerConfig,
@@ -79,6 +85,7 @@ export async function executeSubagentRun(
     let outcome: "succeeded" | "failed" | "cancelled" = "succeeded";
     let result: SubagentRunResult | undefined;
     let errorMessage: string | undefined;
+    let errorCode: SubagentRunErrorCode | undefined;
     const events = createSubagentRunEventRecorder(config.stateDir, record, input.runId);
     try {
       await hooks.run("SubagentStart", hookInvocation);
@@ -93,6 +100,10 @@ export async function executeSubagentRun(
       } else {
         outcome = "failed";
         errorMessage = error instanceof Error ? error.message : String(error);
+        if (record.externalProviderSession && error instanceof SubagentProviderSessionHeldError) {
+          errorCode = BOUND_SESSION_HELD_ERROR_CODE;
+          errorMessage = `${errorCode}: ${errorMessage}`;
+        }
       }
     } finally {
       events?.close();
@@ -136,9 +147,10 @@ export async function executeSubagentRun(
         outcome,
         ...(outcome === "succeeded" && result ? { finalResponse: result.finalResponse } : {}),
         ...(outcome !== "succeeded" && errorMessage ? { error: errorMessage } : {}),
+        ...(outcome === "failed" && errorCode ? { errorCode } : {}),
       });
     }
-    return completion(record, input, outcome, errorMessage);
+    return completion(record, input, outcome, errorMessage, outcome === "failed" ? errorCode : undefined);
   } finally {
     store.close();
   }
@@ -205,6 +217,7 @@ function completion(
   input: ExecuteSubagentRunInput,
   outcome: "succeeded" | "failed" | "cancelled",
   error?: string,
+  errorCode?: SubagentRunErrorCode,
 ): SubagentRunCompletion {
   return {
     sessionId: session.id,
@@ -214,5 +227,6 @@ function completion(
     provider: session.provider,
     outcome,
     ...(error ? { error } : {}),
+    ...(errorCode ? { errorCode } : {}),
   };
 }

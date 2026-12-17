@@ -350,6 +350,7 @@ export class SubagentSessionCapability {
         runId: completion.runId,
         provider: completion.provider,
         status: completion.outcome,
+        ...(completion.errorCode ? { errorCode: completion.errorCode } : {}),
       },
       outcome: completion.outcome === "failed"
         ? { type: "failed", error: "Subagent Run failed." }

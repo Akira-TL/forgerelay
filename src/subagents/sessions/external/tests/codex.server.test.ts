@@ -8,7 +8,11 @@ import {
   systemCodexWriterLockInspector,
   type CodexWriterLockInspector,
 } from "../../../providers/adapters/codex/codex-writer-lock.js";
-import { createFakeCodex } from "../../../providers/adapters/codex/test-fixtures/fake-codex.js";
+import {
+  createFakeCodex,
+  type FakeCodexState,
+} from "../../../providers/adapters/codex/test-fixtures/fake-codex.js";
+import { SubagentSessionStore, type SubagentSession } from "../../store.js";
 import {
   externalSessionServerFixture,
   openFixtureWorkspace,
@@ -91,7 +95,7 @@ test("Codex delivery queues to held threads and reports provider refusals", asyn
   const notHeld = await deliver(context, workspaceId, STORED, "hello");
   assert.equal(errorCode(notHeld), "subagent.external_session_not_held");
 
-  await threads(context, [HELD], { exitCode: 1, stderr: "Error: thread/queue/add failed: queue is full\n" });
+  await threads(context, [HELD], { queue: { exitCode: 1, stderr: "Error: thread/queue/add failed: queue is full\n" } });
   const refusedResult = await deliver(context, workspaceId, HELD, "hello");
   assert.equal(refusedResult.isError, undefined, text(refusedResult));
   assert.deepEqual(
@@ -131,6 +135,69 @@ test("Codex bind follows the daemon and the thread writer lock and refuses when 
   assert.equal((await fake.calls()).some((call) => call.argv[0] === "exec"), false);
 });
 
+test("a bound Codex thread that another writer holds at execution time reports held and keeps its id", async (t) => {
+  const context = await codexFixture(t, { codex: "write" });
+  await threads(context, [HELD]);
+  const workspaceId = await openFixtureWorkspace(context);
+  lockTable.content = "";
+  const bound = await bind(context, workspaceId, STORED);
+  assert.equal(bound.isError, undefined, text(bound));
+  const sessionId = String((structured(bound).result as { session: { id: string } }).session.id);
+
+  await threads(context, [HELD], {
+    exec: {
+      exitCode: 1,
+      stderr: [
+        `ERROR codex_core::session: Failed to create session: thread-store conflict: thread ${STORED} already `
+          + "has an active writer",
+        `Error: thread/resume: thread/resume failed: thread ${STORED} already has an active writer (code -32600)`,
+        "",
+      ].join("\n"),
+    },
+  });
+  await fake.clearCalls();
+  const resumed = await runSessionOperation(context.client, workspaceId, {
+    operation: "resume",
+    sessionId,
+    prompt: "continue",
+  });
+  assert.equal(resumed.isError, undefined, text(resumed));
+  const record = await settledSession(context.stateDir, sessionId);
+  assert.equal(record.latestRun?.status, "failed");
+  assert.equal(record.providerSessionId, STORED);
+  assert.equal(record.externalProviderSession, true);
+  const execCalls = (await fake.calls()).filter((call) => call.argv[0] === "exec");
+  assert.deepEqual(execCalls.map((call) => call.argv.slice(-2)), [["resume", STORED]]);
+
+  const status = await runSessionOperation(context.client, workspaceId, { operation: "status", sessionId });
+  const heldReport = `subagent\\.external_session_held: Codex refused to resume thread ${STORED}`;
+  assert.match(text(status), new RegExp(`Run \\S+ failed\\.\\n${heldReport}`));
+  assert.doesNotMatch(text(status), /Codex returned an error|different session id/);
+
+  await threads(context, [HELD]);
+  const again = await runSessionOperation(context.client, workspaceId, {
+    operation: "resume",
+    sessionId,
+    prompt: "continue",
+  });
+  assert.equal(again.isError, undefined, text(again));
+  assert.equal((await settledSession(context.stateDir, sessionId)).latestRun?.status, "succeeded");
+});
+
+async function settledSession(stateDir: string, sessionId: string): Promise<SubagentSession> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const store = new SubagentSessionStore(stateDir);
+    try {
+      const record = store.get(sessionId);
+      if (record && record.status === "idle" && record.latestRun) return record;
+    } finally {
+      store.close();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`Subagent Session ${sessionId} did not settle.`);
+}
+
 async function codexFixture(
   t: TestContext,
   setting: Record<string, string> | undefined,
@@ -162,7 +229,7 @@ function bind(context: ExternalSessionServerFixture, workspaceId: string, provid
 async function threads(
   context: ExternalSessionServerFixture,
   loaded: string[],
-  queue?: { exitCode: number; stderr?: string },
+  extra: Pick<FakeCodexState, "queue" | "exec"> = {},
 ): Promise<void> {
   await fake.setState({
     threads: [
@@ -171,7 +238,7 @@ async function threads(
       { id: OUTSIDE, cwd: join(context.root, "outside"), status: { type: "idle" } },
     ],
     loaded,
-    ...(queue ? { queue } : {}),
+    ...extra,
   });
 }
 

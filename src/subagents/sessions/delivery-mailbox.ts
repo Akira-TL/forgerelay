@@ -22,6 +22,7 @@ export interface SubagentDelivery {
   outcome: SubagentRunOutcome;
   finalResponse?: string;
   error?: string;
+  errorCode?: string;
   truncated: boolean;
   createdAt: string;
 }
@@ -35,6 +36,7 @@ export interface WriteSubagentDeliveryInput {
   outcome: SubagentRunOutcome;
   finalResponse?: string;
   error?: string;
+  errorCode?: string;
 }
 
 export class SubagentDeliveryMailbox {
@@ -56,6 +58,7 @@ export class SubagentDeliveryMailbox {
       outcome: input.outcome,
       ...(response.text !== undefined ? { finalResponse: response.text } : {}),
       ...(error.text !== undefined ? { error: error.text } : {}),
+      ...(input.errorCode ? { errorCode: input.errorCode } : {}),
       truncated: response.truncated || error.truncated,
       createdAt: new Date().toISOString(),
     };
@@ -140,6 +143,7 @@ function readDelivery(path: string): SubagentDelivery | undefined {
       outcome: value.outcome,
       ...(typeof value.finalResponse === "string" ? { finalResponse: value.finalResponse } : {}),
       ...(typeof value.error === "string" ? { error: value.error } : {}),
+      ...(typeof value.errorCode === "string" ? { errorCode: value.errorCode } : {}),
       truncated: value.truncated === true,
       createdAt: value.createdAt,
     };

@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SubagentProviderSessionHeldError } from "../../contract.js";
 import type {
   ExternalCommandRequest,
   ExternalCommandResult,
@@ -8,6 +12,7 @@ import {
   codexCommandArgs,
   parseCodexJsonLines,
 } from "./codex.js";
+import { createFakeCodex } from "./test-fixtures/fake-codex.js";
 
 const requests: ExternalCommandRequest[] = [];
 const runner = async (request: ExternalCommandRequest): Promise<ExternalCommandResult> => {
@@ -136,3 +141,45 @@ await assert.rejects(
   }),
   /different session id/,
 );
+
+const conflictRoot = await mkdtemp(join(tmpdir(), "forgerelay-codex-writer-conflict-"));
+try {
+  const fake = await createFakeCodex(conflictRoot, { CODEX_HOME: join(conflictRoot, "codex-home") });
+  const thread = "01a283bc-1918-75b1-b369-9e9359f08986";
+  const conflictStderr = (id: string) => [
+    "2026-12-17T11:22:24.447848Z ERROR codex_core::session::session: failed to initialize thread persistence: "
+      + `thread-store conflict: thread ${id} already has an active writer`,
+    "2026-12-17T11:22:24.447962Z ERROR codex_core::session: Failed to create session: "
+      + `thread-store conflict: thread ${id} already has an active writer`,
+    `Error: thread/resume: thread/resume failed: thread ${id} already has an active writer (code -32600)`,
+    "",
+  ].join("\n");
+  const codex = new CodexSubagentAdapter(undefined, fake.env);
+
+  await fake.setState({ threads: [], loaded: [], exec: { exitCode: 1, stderr: conflictStderr(thread) } });
+  await assert.rejects(
+    codex.run({ prompt: "continue", workspace: conflictRoot, providerSessionId: thread }),
+    (error: unknown) =>
+      error instanceof SubagentProviderSessionHeldError
+      && error.message.includes(`Codex refused to resume thread ${thread}`)
+      && error.message.endsWith(`thread/resume failed: thread ${thread} already has an active writer (code -32600)`),
+  );
+  const execCalls = (await fake.calls()).filter((call) => call.argv[0] === "exec");
+  assert.equal(execCalls.length, 1);
+  assert.deepEqual(execCalls[0]?.argv.slice(-2), ["resume", thread]);
+
+  await fake.setState({ threads: [], loaded: [], exec: { exitCode: 1, stderr: conflictStderr("other-thread") } });
+  await assert.rejects(
+    codex.run({ prompt: "continue", workspace: conflictRoot, providerSessionId: thread }),
+    (error: unknown) =>
+      !(error instanceof SubagentProviderSessionHeldError) && /exited with code 1/.test(String(error)),
+  );
+
+  await fake.setState({ threads: [], loaded: [], exec: { exitCode: 1, stderr: "Error: Not logged in.\n" } });
+  await assert.rejects(
+    codex.run({ prompt: "continue", workspace: conflictRoot, providerSessionId: thread }),
+    (error: unknown) => !(error instanceof SubagentProviderSessionHeldError) && /Not logged in/.test(String(error)),
+  );
+} finally {
+  await rm(conflictRoot, { recursive: true, force: true });
+}

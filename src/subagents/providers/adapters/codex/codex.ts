@@ -1,15 +1,16 @@
-import type {
-  SubagentProviderAdapter,
-  SubagentRunInput,
-  SubagentRunResult,
-  SubagentWriteMode,
+import {
+  SubagentProviderSessionHeldError,
+  type SubagentProviderAdapter,
+  type SubagentRunInput,
+  type SubagentRunResult,
+  type SubagentWriteMode,
 } from "../../contract.js";
 import {
   runExternalCommand,
   type ExternalCommandRunner,
 } from "../../runtime/external-command.js";
 import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
-import { asRecord, directString, requireFinalResponse } from "../../shared.js";
+import { asRecord, directString, errorMessage, requireFinalResponse } from "../../shared.js";
 import { CodexExternalProviderSessions } from "./codex-external-sessions.js";
 import type { CodexWriterLockInspector } from "./codex-writer-lock.js";
 
@@ -35,6 +36,8 @@ export class CodexSubagentAdapter implements SubagentProviderAdapter {
       signal: input.signal,
       stdin: input.prompt,
       label: "Codex",
+    }).catch((error: unknown) => {
+      throw (input.providerSessionId && codexWriterConflict(error, input.providerSessionId)) || error;
     });
     const parsed = parseCodexJsonLines(result.stdout);
     if (parsed.error) throw new Error(`Codex returned an error: ${parsed.error}`);
@@ -54,6 +57,22 @@ export class CodexSubagentAdapter implements SubagentProviderAdapter {
       finalResponse: requireFinalResponse("Codex", parsed.finalResponse),
     };
   }
+}
+
+export function codexWriterConflict(
+  error: unknown,
+  threadId: string,
+): SubagentProviderSessionHeldError | undefined {
+  const message = errorMessage(error);
+  if (!/^Codex command exited with code \d+\n/.test(message)) return undefined;
+  const marker = `thread ${threadId} already has an active writer`;
+  const conflict = message.split(/\r?\n/).filter((line) => line.includes(marker)).at(-1);
+  if (!conflict) return undefined;
+  return new SubagentProviderSessionHeldError(
+    `Codex refused to resume thread ${threadId} because another Codex process holds its thread writer lock; `
+      + `nothing was run. Codex reported: ${conflict.trim()}`,
+    { cause: error },
+  );
 }
 
 export function codexCommandArgs(input: SubagentRunInput): string[] {

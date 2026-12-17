@@ -26,3 +26,10 @@ export interface SubagentProviderAdapter {
   run(input: SubagentRunInput): Promise<SubagentRunResult>;
   readonly externalSessions?: ExternalProviderSessionCapability;
 }
+
+export class SubagentProviderSessionHeldError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "SubagentProviderSessionHeldError";
+  }
+}

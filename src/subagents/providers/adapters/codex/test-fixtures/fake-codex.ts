@@ -17,6 +17,7 @@ export interface FakeCodexState {
   proxyError?: string;
   readError?: boolean;
   queue?: { exitCode: number; stdout?: string; stderr?: string };
+  exec?: { exitCode: number; stdout?: string; stderr?: string };
 }
 
 export interface FakeCodexCall {
@@ -72,6 +73,18 @@ if (argv[0] === "--version") {
   if (queue.stdout) process.stdout.write(queue.stdout);
   if (queue.stderr) process.stderr.write(queue.stderr);
   process.exitCode = queue.exitCode;
+} else if (argv[0] === "exec") {
+  log({});
+  const resumeIndex = argv.indexOf("resume");
+  const threadId = resumeIndex >= 0 ? argv[resumeIndex + 1] : "019a0000-0000-7000-8000-00000000ffff";
+  const exec = state.exec ?? { exitCode: 0, stdout: [
+    JSON.stringify({ type: "thread.started", thread_id: threadId }),
+    JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "fake codex done" } }),
+    JSON.stringify({ type: "turn.completed", usage: {} }),
+  ].join("\n") + "\n" };
+  if (exec.stdout) process.stdout.write(exec.stdout);
+  if (exec.stderr) process.stderr.write(exec.stderr);
+  process.exitCode = exec.exitCode;
 } else if (argv[0] === "app-server" && argv[1] === "proxy") {
   log({});
   if (state.proxyError) {
