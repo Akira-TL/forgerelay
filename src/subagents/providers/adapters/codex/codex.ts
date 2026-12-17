@@ -10,14 +10,18 @@ import {
 } from "../../runtime/external-command.js";
 import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
 import { asRecord, directString, requireFinalResponse } from "../../shared.js";
+import { CodexExternalProviderSessions } from "./codex-external-sessions.js";
 
 export class CodexSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "codex" as const;
+  readonly externalSessions: CodexExternalProviderSessions;
 
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
-  ) {}
+  ) {
+    this.externalSessions = new CodexExternalProviderSessions(runner, env);
+  }
 
   async run(input: SubagentRunInput): Promise<SubagentRunResult> {
     const command = this.env.CODEX_COMMAND?.trim() || "codex";

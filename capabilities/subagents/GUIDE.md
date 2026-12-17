@@ -129,7 +129,7 @@ Run 进行中或结束后，可以按游标读取它的归一化事件，跟进�
 
 ## discover：外部 provider 会话
 
-External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创建的会话，例如用户在终端或桌面端打开的 Claude Code 会话。只有用户在配置中把该 provider 的 `externalProviderSessions.<provider>` 设为 `read` 或 `write` 后才能发现；默认 `off`。
+External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创建的会话，例如用户在终端或桌面端打开的 Claude Code 会话或 Codex 线程。只有用户在配置中把该 provider 的 `externalProviderSessions.<provider>` 设为 `read` 或 `write` 后才能发现；默认 `off`。
 
 ```json
 {
@@ -150,11 +150,11 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 
 错误：
 
-- `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（例如 Cursor、Copilot）；不要把它当作“没有会话”。
+- `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（当前 Claude Code、Codex 与 OpenCode 提供发现；Cursor、Copilot 不支持）；不要把它当作“没有会话”。
 - `subagent.external_session_disabled`：该 provider 的设置为 `off`。告知用户需要在 ForgeRelay 用户配置中开启，不要自行修改配置。
 - `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。OpenCode 不公开会话正被哪个进程打开，因此当前 Workspace 内只要有 OpenCode 会话，`discover` 与 `bind` 都返回这个错误；没有会话时 `discover` 返回空列表。
 
-被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume` 等续接命令，这会让两个进程同时写同一会话历史。
+被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume`、`codex exec resume` 或 `codex queue --resume` 等续接命令，这会让两个进程同时写同一会话历史。
 
 ## read：读取外部 provider 会话的记录
 
@@ -198,7 +198,7 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 
 返回 `outcome`：
 
-- `delivered`：消息已写入会话的收件入口。**这不代表会话已处理它**：会话的入站控制仍可能扣留（例如绕过权限模式下等待用户批准，超时后丢弃）或拒绝它。
+- `delivered`：消息已写入会话的收件入口（Codex 为线程的待处理队列）。**这不代表会话已处理它**：会话的入站控制仍可能扣留（例如绕过权限模式下等待用户批准，超时后丢弃）或拒绝它；Codex 线程在安全点才处理队列中的消息。
 - `held`：provider 报告消息被扣留等待批准；
 - `refused`：provider 拒绝了消息，原因见 `reason`；
 - `unsupported`：这个会话当前无法投递（例如协议版本未经验证、没有收件入口、原生 Windows），原因见 `reason`。
@@ -210,7 +210,7 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 错误：
 
 - `subagent.external_session_disabled`：设置不是 `write`。告知用户，不要自行修改配置。
-- `subagent.external_session_unsupported`：该 provider 不支持投递（当前只有 Claude Code 支持）。
+- `subagent.external_session_unsupported`：该 provider 不支持投递（当前 Claude Code 与 Codex 支持）。
 - `subagent.external_session_not_found`：当前 Workspace 内没有这个会话。
 - `subagent.external_session_not_held`：没有进程持有该会话。投递只面向被持有的会话，ForgeRelay 不会为投递而续接它。
 - `subagent.external_session_holder_unknown`：无法判定持有状态，本次投递被拒绝。

@@ -1003,6 +1003,19 @@ class and never reads `.key` files or `CLAUDE_CODE_MESSAGING_TOKEN`. Delivery is
 unsupported on native Windows. A `delivered` outcome means the line was written to
 the inbox socket; the session's own inbound controls can still hold or refuse it.
 
+Codex discovery and holder state come from the local Codex app-server daemon,
+reached through `codex app-server proxy` (honouring `CODEX_COMMAND`; Codex itself
+resolves `CODEX_HOME`). A thread is held when the daemon has it loaded. When the
+daemon is not running, Codex operations are refused with
+`subagent.external_session_holder_unknown`; ForgeRelay does not start the daemon.
+Threads opened by a Codex process that does not use the daemon (for example
+`--no-daemon`, an editor extension with its own app server, or a standalone
+`codex exec`) are not visible as held. Codex delivery (`write` level) runs
+`codex queue --thread=<id> --message=<text>` only for threads the daemon holds
+and never passes `--resume`. A `delivered` outcome means Codex accepted the
+message into the thread's queue; failures are reported as `refused` or
+`unsupported` with the Codex error text.
+
 The ForgeRelay-owned `subagents` capability guide teaches the current CLI
 workflow on demand:
 

@@ -10,6 +10,8 @@
 | `src/subagents/providers/adapters/claude/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取、投递入口与后台会话停止。 |
 | `src/subagents/providers/adapters/claude/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
 | `src/subagents/providers/adapters/opencode/opencode-external-sessions.ts` | OpenCode 的会话列表读取与 Workspace 归属筛选；持有状态无法判定时拒绝。 |
+| `src/subagents/providers/adapters/codex/codex-external-sessions.ts` | Codex 的发现、持有状态判定与 `codex queue` 投递。 |
+| `src/subagents/providers/adapters/codex/codex-app-server.ts` | 经 `codex app-server proxy` 连接本机 Codex app-server 守护进程的最小 JSON-RPC 客户端（WebSocket 帧编解码）。 |
 | `src/subagents/sessions/external/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
 | `src/subagents/sessions/external/operations/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
@@ -173,3 +175,48 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 
 在这三点都有可靠手段之前，不为凑功能伪造列表或持有状态。
 
+
+## Codex
+
+依据：本机 Codex CLI 0.177.3 的 `--help`、`codex app-server generate-json-schema` 生成的协议 schema，OpenAI 官方命令文档（developer-commands），以及 2026-12-17 对本机守护进程执行的只读查询。
+
+### 持有状态的来源
+
+- Codex 没有非交互的活动会话列表命令：`codex agents` 是交互界面，官方命令文档也没有给出列表命令。持有状态因此取自本机 Codex app-server 守护进程：适配器启动 `codex app-server proxy`（命令可用 `CODEX_COMMAND` 覆盖），它把标准输入输出转接到守护进程的控制套接字。适配器不自己定位套接字，`CODEX_HOME` 由 Codex 自己读取，适配器只把环境变量原样传给子进程。
+- 控制套接字使用 WebSocket。适配器在 `codex-app-server.ts` 中完成握手（校验 `Sec-WebSocket-Accept`）和帧编解码（客户端帧加掩码，处理分片、ping 与关闭帧），不新增依赖。连接后先发 `initialize` 与 `initialized`，再调用协议中的稳定方法（生成 schema 时不加 `--experimental` 也存在）：
+  - `thread/loaded/list`：守护进程内存中已加载的线程 ID；
+  - `thread/list`：带 `useStateDbOnly: true`、`limit: 100`、`sourceKinds: ["cli", "vscode", "exec", "appServer"]` 分页读取，最多 100 页；
+  - `thread/read`（`includeTurns: false`）：单个线程的运行状态。
+- 判定规则：线程在 `thread/loaded/list` 中，或其 `status.type` 不是 `notLoaded`，即视为被持有。`active` 对应 `busy`，有 `activeFlags`（如 `waitingOnApproval`）时 `providerStatus` 为 `active:<flags>`；`idle` 对应 `idle`；`systemError` 等其他值为 `unknown`，原值放在 `providerStatus`。已加载但 `thread/read` 失败时报告被持有、状态 `unknown`。
+- 守护进程未运行时 `codex app-server proxy` 以非零码退出（“failed to connect to socket”），握手失败、超时（连续 15 秒无数据）或返回格式不符时同样处理：适配器抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`。适配器不启动守护进程。
+- **未覆盖的持有者。** 守护进程只知道自己加载的线程。以 `--no-daemon` 打开的 TUI、自带 app-server 的编辑器扩展（本机观察到 VS Code 扩展运行独立的 `codex` 进程）、独立运行的 `codex exec` 持有的线程，在守护进程看来是 `notLoaded`，会被判为未被持有。Codex 可执行文件中有线程写锁（`$CODEX_HOME/thread-writer-locks/<id>.lock`，错误文本 “failed to acquire thread writer lock”），推断第二个写入者会被 Codex 自己拒绝，但这只来自二进制字符串，未经实验验证，适配器也不读取这些锁文件。
+
+### 发现
+
+- 只列出 `cli`、`vscode`、`exec`、`appServer` 来源的线程；子 Agent 派生的线程（`subAgent*`）与 `ephemeral` 线程不列出。归档线程不在 `thread/list` 默认结果中。
+- 不加 `useStateDbOnly` 时本机每页需要约 16 秒（扫描 rollout 文件），加上后约 0.3 秒，因此只读 Codex 的索引元数据。尚未进入索引的旧会话（参见 `codex migrate-rollouts`）不会被发现。
+- 工作目录取线程的 `cwd`，适配器先按 Workspace 根目录的原路径与真实路径做包含判断，核心层再做真实路径判断。名称取 `name`，`startedAt` 取 `createdAt`（秒）。
+- 提供方会话 ID 是线程 ID（`id`），与 `codex exec --json` 的 `thread.started.thread_id` 和 `codex exec resume <id>` 使用的 ID 相同，因此绑定后的续接沿用现有 `codex exec resume` 路径，不需要改动。
+
+### 投递
+
+- 投递前再取一次持有状态；守护进程没有加载该线程时抛出 `ExternalProviderSessionNotHeldError`，核心返回 `subagent.external_session_not_held`。
+- 投递命令为 `codex queue --thread=<线程 ID> --message=<文本>`。使用 `--name=value` 形式，使以 `-` 开头的消息不会被解析成选项。**从不传 `--resume`**：该选项会在线程未加载时让守护进程续接它，等同于成为写入者。
+- 消息通过命令行参数传递，因此受操作系统参数长度限制：非 Windows 平台 `--message=<文本>` 超过 131,000 字节、Windows 超过 30,000 个字符时直接返回 `unsupported` 并说明原因，不调用 `codex queue`（Linux 单个参数上限为 128 KiB）。
+- 结果映射：
+  - 退出码 0：`delivered`，表示 Codex 已把消息放入该线程的队列（底层为 `thread/queue/add`），忙碌的线程在安全点处理；不表示已处理。Codex 适配器不会报告 `held`。
+  - 退出码 2 且标准错误以 `error:` 开头（命令行解析错误，例如 0.149.0 以前没有 `queue` 子命令的 Codex）：`unsupported`。
+  - 其他非零退出码：`refused`，`reason` 为去掉 `WARNING:` 行和 `Error:` 前缀后的标准错误，例如 “No active session found matching '…'” 或 “thread/queue/add failed: …”；没有输出时为退出码说明。
+  - 命令无法启动或被信号终止：`unsupported`，原因附带原始错误。
+- 投递后再取一次持有状态作为 `observed`，失败时省略。
+- `codex queue` 的退出码与输出格式没有官方文档；以上来自 `--help`、可执行文件字符串和对不存在线程的调用（使用临时 `CODEX_HOME`，未触及真实会话）：失败时退出码 1、标准错误为 `Error: …`。成功时的标准输出不参与判定。
+
+### 未实现
+
+- `readRecord`：协议有 `thread/read`（`includeTurns`，官方标为对分页线程已弃用）与 `thread/turns/list`、`thread/items/list`，本票未实现，`read` 对 Codex 返回 `subagent.external_session_unsupported`。
+- `stop`：Codex 没有停止单个被持有线程的公开命令。
+
+### 尚未验证
+
+- 对守护进程已加载的真实线程执行 `codex queue` 后，空闲线程是否立即开始处理队列消息。
+- 第二个写入者是否确实被 Codex 线程写锁拒绝（见上文“未覆盖的持有者”）。
