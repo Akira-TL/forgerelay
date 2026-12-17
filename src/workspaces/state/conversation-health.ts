@@ -78,7 +78,7 @@ export async function inspectConversationHealth(
     ? dependencies.activityQueries.countTurns(
         input.conversationScopeId,
         conversationWorkspaceId,
-        latestCheckpoint.createdAt,
+        { kind: "created-at", createdAt: latestCheckpoint.createdAt },
       )
     : hostTurnCount;
   const policyDecision = evaluateConversationHealth({

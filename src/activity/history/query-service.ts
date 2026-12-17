@@ -2,7 +2,7 @@ import type { ActivityAuditJsonValue, ActivityRecord, ActivityRecordState } from
 import { ActivityAuditStore } from "./audit-store.js";
 import type { BashOutputRecord } from "./bash-output-store.js";
 import { BashOutputStore } from "./bash-output-store.js";
-import { HostTurnStore } from "./host-turn-store.js";
+import { HostTurnStore, type HostTurnBoundary } from "./host-turn-store.js";
 import { deleteWorkspaceActivityHistory } from "../storage/history.js";
 
 export type ActivitySummaryStatus = "working" | "done" | "error";
@@ -100,9 +100,13 @@ export class ActivityQueryService {
   countTurns(
     conversationScopeId: string,
     workspaceId: string,
-    after?: string,
+    since?: HostTurnBoundary,
   ): number {
-    return this.turns.countForConversationWorkspace(conversationScopeId, workspaceId, after);
+    return this.turns.countForConversationWorkspace(conversationScopeId, workspaceId, since);
+  }
+
+  currentTurnSequence(): number {
+    return this.turns.currentSequence();
   }
 
   turnWorkspaceId(turnId: string): string | undefined {

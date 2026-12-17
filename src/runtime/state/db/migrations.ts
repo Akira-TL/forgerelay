@@ -112,6 +112,11 @@ const migrations: Migration[] = [
     name: "subagent-session-external-provider-binding",
     up: migrateSubagentSessionExternalProviderBinding,
   },
+  {
+    version: 22,
+    name: "activity-host-turn-sequence",
+    up: migrateActivityHostTurnSequence,
+  },
 ];
 
 export function migrateDatabase(sqlite: Database.Database): void {
@@ -522,6 +527,25 @@ function migrateSubagentRunEvents(sqlite: Database.Database): void {
 function migrateSubagentSessionExternalProviderBinding(sqlite: Database.Database): void {
   migrateSubagentRunOwnership(sqlite);
   addColumnIfMissing(sqlite, "local_agent_sessions", "external_provider_session", "integer not null default 0");
+}
+
+function migrateActivityHostTurnSequence(sqlite: Database.Database): void {
+  migrateActivityHostTurnWorkspace(sqlite);
+  addColumnIfMissing(sqlite, "activity_host_turns", "turn_sequence", "integer");
+  sqlite.exec(`
+    update activity_host_turns set turn_sequence = rowid where turn_sequence is null;
+
+    create table if not exists activity_host_turn_sequence (
+      id integer primary key check (id = 1),
+      value integer not null
+    );
+
+    insert or ignore into activity_host_turn_sequence (id, value)
+      values (1, coalesce((select max(turn_sequence) from activity_host_turns), 0));
+
+    create index if not exists activity_host_turns_conversation_workspace_sequence_idx
+      on activity_host_turns(conversation_scope_id, workspace_id, turn_sequence);
+  `);
 }
 
 function tableExists(sqlite: Database.Database, table: string): boolean {

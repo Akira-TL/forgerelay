@@ -245,3 +245,63 @@ test("database migration repairs a partial historical Bash output schema before 
   assert.equal(store.read(outputId)?.output, "legacy\n");
   assert.equal(store.claimCompletion(outputId), undefined);
 });
+
+test("database migration backfills Host Turn sequence in recorded order and survives deletion", async (t) => {
+  const stateDir = await mkdtemp(join(tmpdir(), "forgerelay-migration-host-turn-sequence-test-"));
+  const legacy = new Database(join(stateDir, "forgerelay.sqlite"));
+  legacy.exec(`
+    create table forgerelay_schema_migrations (
+      version integer primary key,
+      name text not null,
+      applied_at text not null
+    );
+
+    create table activity_host_turns (
+      turn_id text primary key,
+      conversation_scope_id text,
+      created_at text not null
+    );
+
+    insert into activity_host_turns (turn_id, conversation_scope_id, created_at)
+      values ('turn_first', 'conversation_sequence', '2026-12-17T10:00:10.000Z');
+    insert into activity_host_turns (turn_id, conversation_scope_id, created_at)
+      values ('turn_second', 'conversation_sequence', '2026-12-17T10:00:09.000Z');
+  `);
+  const recordMigration = legacy.prepare(
+    "insert into forgerelay_schema_migrations (version, name, applied_at) values (?, ?, ?)",
+  );
+  for (let version = 1; version <= 12; version += 1) {
+    recordMigration.run(version, `legacy-${version}`, "2026-12-17T00:00:00.000Z");
+  }
+  legacy.close();
+
+  const turns = new HostTurnStore(stateDir);
+  t.after(async () => {
+    turns.close();
+    await rm(stateDir, { recursive: true, force: true });
+  });
+
+  assert.equal(turns.currentSequence(), 2);
+  const handle = openDatabase(stateDir);
+  const backfilled = handle.sqlite.prepare(
+    "select turn_id, turn_sequence from activity_host_turns order by turn_sequence",
+  ).all();
+  handle.close();
+  assert.deepEqual(backfilled, [
+    { turn_id: "turn_first", turn_sequence: 1 },
+    { turn_id: "turn_second", turn_sequence: 2 },
+  ]);
+
+  turns.begin("conversation_sequence", "ws_sequence");
+  assert.equal(turns.currentSequence(), 3);
+  turns.deleteWorkspace("ws_sequence");
+  turns.begin("conversation_sequence", "ws_sequence");
+  assert.equal(turns.currentSequence(), 4);
+  assert.equal(
+    turns.countForConversationWorkspace("conversation_sequence", "ws_sequence", {
+      kind: "sequence",
+      turnSequence: 3,
+    }),
+    1,
+  );
+});

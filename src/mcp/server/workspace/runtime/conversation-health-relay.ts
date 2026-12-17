@@ -28,7 +28,7 @@ export function rebaseRemoteCompositeConversationHealth(
     ? activityQueries.countTurns(
         conversationScopeId,
         compositeWorkspaceId,
-        latestCheckpoint.createdAt,
+        { kind: "created-at", createdAt: latestCheckpoint.createdAt },
       )
     : hostTurnCount;
   const rebased = rebaseConversationHealthAge(health, {

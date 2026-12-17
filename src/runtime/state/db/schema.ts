@@ -156,6 +156,7 @@ export const activityHostTurns = sqliteTable(
     conversationScopeId: text("conversation_scope_id"),
     workspaceId: text("workspace_id"),
     createdAt: text("created_at").notNull(),
+    turnSequence: integer("turn_sequence"),
   },
   (table) => [
     index("activity_host_turns_conversation_idx").on(table.conversationScopeId, table.createdAt),
@@ -165,8 +166,18 @@ export const activityHostTurns = sqliteTable(
       table.createdAt,
     ),
     index("activity_host_turns_created_idx").on(table.createdAt),
+    index("activity_host_turns_conversation_workspace_sequence_idx").on(
+      table.conversationScopeId,
+      table.workspaceId,
+      table.turnSequence,
+    ),
   ],
 );
+
+export const activityHostTurnSequence = sqliteTable("activity_host_turn_sequence", {
+  id: integer("id").primaryKey(),
+  value: integer("value").notNull(),
+});
 
 export const bashOutputStreams = sqliteTable(
   "bash_output_streams",
