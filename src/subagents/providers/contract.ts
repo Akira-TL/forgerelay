@@ -1,4 +1,5 @@
 import type { SubagentProvider } from "../profiles.js";
+import type { ExternalProviderSessionCapability } from "./external-sessions.js";
 
 export type SubagentWriteMode = "read_only" | "allowed" | "full_access";
 
@@ -21,4 +22,5 @@ export interface SubagentRunResult {
 export interface SubagentProviderAdapter {
   readonly provider: SubagentProvider;
   run(input: SubagentRunInput): Promise<SubagentRunResult>;
+  readonly externalSessions?: ExternalProviderSessionCapability;
 }

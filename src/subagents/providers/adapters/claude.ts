@@ -8,15 +8,19 @@ import {
   type ExternalCommandRunner,
 } from "../runtime/external-command.js";
 import { removeForgeRelayNodeModulesBinFromPath } from "../path.js";
+import { ClaudeExternalProviderSessions } from "./claude-external-sessions.js";
 import { asRecord, directString, requireFinalResponse } from "../shared.js";
 
 export class ClaudeSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "claude" as const;
+  readonly externalSessions: ClaudeExternalProviderSessions;
 
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
-  ) {}
+  ) {
+    this.externalSessions = new ClaudeExternalProviderSessions(runner, env);
+  }
 
   async run(input: SubagentRunInput): Promise<SubagentRunResult> {
     const command = this.env.CLAUDE_COMMAND?.trim() || "claude";

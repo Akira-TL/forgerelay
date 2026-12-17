@@ -1,0 +1,157 @@
+import { readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  ExternalProviderSessionHolderUnknownError,
+  type ExternalProviderSessionCapability,
+  type ExternalProviderSessionDiscoverInput,
+  type ExternalProviderSessionHolderInput,
+  type ExternalProviderSessionHolderState,
+  type ExternalProviderSessionObservation,
+  type ExternalProviderSessionStatus,
+} from "../external-sessions.js";
+import {
+  runExternalCommand,
+  type ExternalCommandRunner,
+} from "../runtime/external-command.js";
+import { asRecord, directString, errorMessage } from "../shared.js";
+import { claudeCommandEnvironment } from "./claude.js";
+
+export interface ClaudeActiveSession {
+  sessionId: string;
+  cwd: string;
+  pid?: number;
+  kind?: string;
+  name?: string;
+  status?: string;
+  startedAt?: string;
+}
+
+export class ClaudeExternalProviderSessions implements ExternalProviderSessionCapability {
+  constructor(
+    private readonly runner: ExternalCommandRunner = runExternalCommand,
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {}
+
+  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
+    const active = await this.activeSessions(input.signal);
+    const held = new Set(active.map((session) => session.sessionId));
+    const observations: ExternalProviderSessionObservation[] = active.map((session) => ({
+      providerSessionId: session.sessionId,
+      cwd: session.cwd,
+      ...holderState(session),
+      ...(session.name ? { name: session.name } : {}),
+      ...(session.startedAt ? { startedAt: session.startedAt } : {}),
+    }));
+    const workspaceRoot = resolve(input.workspaceRoot);
+    for (const sessionId of await this.storedSessionIds(workspaceRoot)) {
+      if (held.has(sessionId)) continue;
+      observations.push({ providerSessionId: sessionId, cwd: workspaceRoot, held: false, status: "idle" });
+    }
+    return observations;
+  }
+
+  async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {
+    const active = await this.activeSessions(input.signal);
+    const session = active.find((entry) => entry.sessionId === input.providerSessionId);
+    return session ? holderState(session) : { held: false, status: "idle" };
+  }
+
+  private async activeSessions(signal?: AbortSignal): Promise<ClaudeActiveSession[]> {
+    let stdout: string;
+    try {
+      const result = await this.runner({
+        command: this.env.CLAUDE_COMMAND?.trim() || "claude",
+        args: ["agents", "--json"],
+        env: claudeCommandEnvironment(this.env),
+        signal,
+        label: "Claude",
+      });
+      stdout = result.stdout;
+    } catch (error) {
+      throw new ExternalProviderSessionHolderUnknownError(
+        `Claude active sessions could not be listed: ${errorMessage(error)}`,
+        { cause: error },
+      );
+    }
+    return parseClaudeAgentsJson(stdout);
+  }
+
+  private async storedSessionIds(workspaceRoot: string): Promise<string[]> {
+    const directory = join(claudeConfigDir(this.env), "projects", claudeProjectDirectoryName(workspaceRoot));
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    return entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+      .map((entry) => entry.name.slice(0, -".jsonl".length))
+      .filter((sessionId) => CLAUDE_SESSION_ID_PATTERN.test(sessionId))
+      .sort();
+  }
+}
+
+const CLAUDE_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseClaudeAgentsJson(output: string): ClaudeActiveSession[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output.trim());
+  } catch (error) {
+    throw new ExternalProviderSessionHolderUnknownError(
+      `Claude active sessions output is not JSON: ${errorMessage(error)}`,
+      { cause: error },
+    );
+  }
+  if (!Array.isArray(parsed)) {
+    throw new ExternalProviderSessionHolderUnknownError("Claude active sessions output is not a JSON array.");
+  }
+  return parsed.flatMap((value): ClaudeActiveSession[] => {
+    const record = asRecord(value);
+    const sessionId = directString(record?.sessionId);
+    const cwd = directString(record?.cwd);
+    if (!record || !sessionId || !cwd) return [];
+    const name = directString(record.name);
+    const kind = directString(record.kind);
+    const status = directString(record.status);
+    const startedAt = timestamp(record.startedAt);
+    return [{
+      sessionId,
+      cwd,
+      ...(typeof record.pid === "number" ? { pid: record.pid } : {}),
+      ...(kind ? { kind } : {}),
+      ...(name ? { name } : {}),
+      ...(status ? { status } : {}),
+      ...(startedAt ? { startedAt } : {}),
+    }];
+  });
+}
+
+export function claudeProjectDirectoryName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+function claudeConfigDir(env: NodeJS.ProcessEnv): string {
+  return env.CLAUDE_CONFIG_DIR?.trim() || join(env.HOME?.trim() || homedir(), ".claude");
+}
+
+function holderState(session: ClaudeActiveSession): ExternalProviderSessionHolderState {
+  return {
+    held: true,
+    status: normalizedStatus(session.status),
+    ...(session.status ? { providerStatus: session.status } : {}),
+  };
+}
+
+function normalizedStatus(status: string | undefined): ExternalProviderSessionStatus {
+  if (status === "busy" || status === "idle") return status;
+  return "unknown";
+}
+
+function timestamp(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+  return directString(value);
+}
