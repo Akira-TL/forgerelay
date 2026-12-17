@@ -9,6 +9,7 @@
 | `src/subagents/providers/external/external-sessions.ts` | 提供方适配器契约中的外部会话能力，以及 `off` / `read` / `write` 访问级别类型。 |
 | `src/subagents/providers/adapters/claude/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取、投递入口与后台会话停止。 |
 | `src/subagents/providers/adapters/claude/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
+| `src/subagents/providers/adapters/opencode/opencode-external-sessions.ts` | OpenCode 的会话列表读取与 Workspace 归属筛选；持有状态无法判定时拒绝。 |
 | `src/subagents/sessions/external/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
 | `src/subagents/sessions/external/operations/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
@@ -149,3 +150,15 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 - `claude stop` 退出码非零时，原始错误（含标准错误输出）交给核心，结果为 `execution_failed`，不报告 `stopped`。
 - 成功后再执行一次 `claude agents --json` 得到 `observed`。默认列表不含已停止的后台会话，因此停止后通常观察到 `held: false`、`status: idle`；此次查询失败时省略 `observed`。
 - 本机只观察到 `kind: interactive`，`background` 的取值与 `id` 字段以官方文档为准，尚未用真实后台会话验证。
+
+## OpenCode
+
+依据：本机 OpenCode 1.18.34 的 `--help` 与其可执行文件中打包的实现，未打开或改动任何真实会话。
+
+- **会话列表。** `opencode session list --format json` 输出 JSON 数组，每项含 `id`、`title`、`updated`、`created`（毫秒时间戳）、`projectId` 与 `directory`（会话的工作目录）；没有会话时不输出任何内容。命令只列出当前目录所属 OpenCode 项目（Git 仓库按根提交识别，非 Git 目录归入全局项目）的根会话，不含子会话，按更新时间倒序，默认最多 100 条。适配器以 Workspace 根目录为工作目录执行 `opencode session list --format json --max-count 1000 --pure`（命令可用 `OPENCODE_COMMAND` 覆盖）：`--max-count` 放宽默认条数，`--pure` 不加载外部插件，避免列表命令触发插件副作用。随后按 `directory` 的原路径与真实路径保留位于 Workspace 内的会话。同一仓库的其他工作树中的会话也会出现在列表里，由这一步排除；Workspace 子目录中属于另一个 Git 仓库的会话不在列表里，不会被发现。
+- **持有状态无法判定。** OpenCode 的会话忙闲状态（`SessionStatus`）只保存在打开该会话的 opencode 进程内存中，数据库中没有记录哪个进程打开了哪个会话；TUI 默认在随机端口上启动自己的 server，也没有公开的实例登记，ForgeRelay 无法枚举正在运行的 server 去逐个查询。按规格“无法判定即拒绝”：
+  - `discover`：Workspace 内没有 OpenCode 会话时返回空列表；有会话时抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`，不列出任何会话，也不把它们标为未被持有；
+  - `holderStatus`：总是抛出同一错误。因此 `bind` 在找到会话后返回 `subagent.external_session_holder_unknown`，找不到时返回 `subagent.external_session_not_found`；
+  - 列表命令失败或输出不是 JSON 数组时作为普通错误返回，不归为持有状态无法判定。
+- **续接。** 一旦持有状态可以可靠判定，已绑定 Session 的续接沿用现有的 `opencode run --session` 路径，无需改动核心。
+- **不提供的部分。** 不声明 `deliver`：规格第一期不支持向被持有的 OpenCode 会话投递，而 `opencode run --attach <url>` 需要知道持有进程的 server 地址，同样无法可靠取得；核心因此返回 `subagent.external_session_unsupported`。做不到的部分不声明，而不是声明后返回 `unsupported` 结果：核心在访问级别和目标判定之前就如实报告；若声明 `deliver`，核心会先执行发现，因持有状态无法判定而得到 `holder_unknown`，掩盖“不支持投递”这一事实。也不声明 `readRecord` 与 `stop`，不在本期范围内。

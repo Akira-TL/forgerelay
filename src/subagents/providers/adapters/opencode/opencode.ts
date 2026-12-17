@@ -15,14 +15,18 @@ import {
   requireFinalResponse,
   unwrapProviderPayload,
 } from "../../shared.js";
+import { OpenCodeExternalProviderSessions } from "./opencode-external-sessions.js";
 
 export class OpencodeSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "opencode" as const;
+  readonly externalSessions: OpenCodeExternalProviderSessions;
 
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
-  ) {}
+  ) {
+    this.externalSessions = new OpenCodeExternalProviderSessions(runner, env);
+  }
 
   async run(input: SubagentRunInput): Promise<SubagentRunResult> {
     const command = this.env.OPENCODE_COMMAND?.trim() || "opencode";

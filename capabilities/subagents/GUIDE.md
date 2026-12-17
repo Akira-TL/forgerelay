@@ -150,9 +150,9 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 
 错误：
 
-- `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（当前只有 Claude Code 支持）；不要把它当作“没有会话”。
+- `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（例如 Cursor、Copilot）；不要把它当作“没有会话”。
 - `subagent.external_session_disabled`：该 provider 的设置为 `off`。告知用户需要在 ForgeRelay 用户配置中开启，不要自行修改配置。
-- `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。
+- `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。OpenCode 不公开会话正被哪个进程打开，因此当前 Workspace 内只要有 OpenCode 会话，`discover` 与 `bind` 都返回这个错误；没有会话时 `discover` 返回空列表。
 
 被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume` 等续接命令，这会让两个进程同时写同一会话历史。
 
