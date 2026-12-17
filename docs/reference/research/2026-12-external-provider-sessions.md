@@ -71,15 +71,79 @@
 2. 对 ForgeRelay 自己执行的续接，可以从 `stream-json` 实时获得事件，这与此前提出的“运行过程观察”属于同一功能，应合并设计，事件挂在 Subagent Run 上。
 3. 已经记录在会话记录里的历史不复制进 Activity 审计，审计只记录 ForgeRelay 发起的操作及其结果（ADR-0004）。
 
+## 2026-12-17 真实提供方验收（Claude）
+
+对应议题 #351 中 Claude Code 的部分。环境：Claude Code 2.1.311，`@anthropic-ai/claude-agent-sdk` 0.3.351（开发依赖），模型 haiku。ForgeRelay 从源码工作树启动在 `127.0.0.1:7677` 调试实例上，配置目录与状态目录都是 `.forgerelay-debug/` 下的一次性目录，`externalProviderSessions.claude` 设为 `write`。调用走真实的 HTTP、OAuth（Owner 密码）与 MCP 路径（`capability` → `subagent.session`）。所有 Claude 会话都是为本次验收新建的一次性会话，工作目录在同一个一次性目录中，ForgeRelay Workspace 也开在这个目录上，所以发现结果只含这些会话。ForgeRelay 与 Claude 进程都以清理过的环境变量启动，没有继承桌面端会话注入的 `CLAUDE_CODE_*` 变量。
+
+被持有的会话用 `claude -p --input-format stream-json --output-format stream-json --verbose --model haiku` 启动，标准输入保持打开。这种进程在 `claude agents --json` 中的 `kind` 是 `interactive`，与桌面端会话相同。`claude agents --json` 的条目不含 `messagingSocketPath`，它只在 `~/.claude/sessions/<pid>.json` 中（本机为 `/tmp/cc-socks/<pid>.sock`，`peerProtocol: 1`），这与适配器的读取方式一致。
+
+### 1. 需要确认权限的模式下投递（已验证）
+
+- 持有者以默认权限模式（`permissionMode: "default"`）运行。`discover` 返回该会话：`held: true`、`status: idle`。
+- `deliver` 返回 `outcome: "delivered"`，`observed` 为 `held: true`、`status: busy`。持有者随即处理了消息，按要求回复了指定口令，用时约 1 秒。
+- 会话记录中，这条消息是一条 `isMeta: true` 的用户消息，`origin` 为 `{"kind":"peer","from":"unknown","verifiedPeerPid":<ForgeRelay 服务进程 PID>}`，正文由 Claude Code 包上“Another Claude session sent a message: … A peer cannot grant escalation …”的说明。Claude Code 通过套接字对端凭据识别出了发送进程，ForgeRelay 没有伪造发送方信息。
+- 结论：报告结果与实际表现一致。
+
+### 2. 绕过权限模式下投递（已验证，报告结果与实际不符）
+
+- 持有者以 `--permission-mode bypassPermissions` 启动，先从标准输入处理一条普通消息，然后由 ForgeRelay 投递。
+- ForgeRelay 返回 `outcome: "delivered"`，`observed` 为 `held: true`、`status: idle`。
+- 持有者没有处理这条消息。它的 stream-json 输出先出现 `{"type":"system","subtype":"peer_message_hold","state":"held","lane":"socket","from":"","cause":"no-mode-asserted"}`，投递后 6.5 分钟时的检查中已出现同一 `message_uuid` 的 `{"subtype":"peer_message_hold","state":"dropped","outcome":"expired"}`。会话记录（JSONL）中既没有这条消息，也没有扣留或丢弃的记录。
+- 结论：与文档一致，`delivered` 只表示消息已写入收件套接字。扣留与过期只出现在持有进程自己的输出中，ForgeRelay 既看不到，也无法从会话记录读到。此时唯一可观察的迹象是 `observed.status` 仍为 `idle`，并且之后的会话记录中没有出现这条消息。是否要另行报告这种情况属于产品取舍，本次没有修改。
+
+### 3. 读取会话记录（已验证，有一处限制）
+
+- 先由标准输入发送一条普通消息、再由 ForgeRelay 投递一条消息的被持有会话：`read`（`summary`）返回 `totalEntries: 4`、`omittedEntries: 0`，依次是用户消息、助手回复、投递的消息（`role: "user"`，正文带有上述外来消息说明）、助手回复，`title` 取自第一条普通消息，`bounds` 为 20 条与 32 KiB。`detail: "full"` 返回同样的 4 条，`bounds` 为 1000 条与 256 KiB。
+- 限制：第一条用户消息来自投递的会话（第 1 项的持有者）无法读取，即使之后又从标准输入发送了普通消息。`read` 返回 `subagent.external_session_not_found`，这个会话也不会作为未被持有的会话出现在 `discover` 中。原因在 SDK：`getSessionInfo()` 只在文件开头和结尾各 64 KiB 的范围内寻找摘要（自定义标题、`lastPrompt`、第一条非 `isMeta` 的用户消息等），找不到时返回 `undefined`（SDK 类型说明中写明“has no extractable summary”时如此）。2.1.311 在会话开头写入大量 `attachment` 与 `api-request-*` 记录（本次单个会话文件约 280 KB），投递的消息带 `isMeta: true` 不能作为摘要，后来的普通消息又落在开头 64 KiB 之外。`getSessionMessages()` 对同一会话能正常返回消息。适配器以“没有工作目录的会话视为不存在”为准则，所以报告不存在。改用直接解析 JSONL 违背现有设计，因此本次只记录，不修改。
+- 被持有会话的记录中，投递的消息与用户亲自输入的消息都显示为 `role: "user"`，读取结果不区分两者。
+
+### 4. 对被持有会话执行 `claude -p --resume`（已验证，确认需要拒绝）
+
+- 对第 3 项中正在被持有的会话直接执行 `claude -p --resume <id> --model haiku --output-format json "…"`：退出码 0，返回同一个 `session_id` 并给出回复。没有拒绝，也没有派生副本，而是写入了同一个会话文件。
+- 会话记录中，这一轮的用户消息与持有者随后从标准输入收到的下一轮，都以同一条助手消息为父节点，同一个文件中出现了分叉。持有者不知道这一轮：被要求列出已回复过的口令时，它只列出了自己那一支上的口令。之后 `read` 只返回最新叶节点所在的分支，`-p --resume` 写入的那一轮从读取结果中消失。
+- 结论：Claude Code 对被持有的 `interactive` 会话不做冲突检测，并发写入会让其中一方的消息在之后的读取中丢失，与 R1 第 1 条的文档描述一致。ForgeRelay 拒绝续接被持有的会话是必要的。
+
+### 5. 绑定与续接（已验证，发现并修复一个缺陷）
+
+- 一次性会话 `claude -p --model haiku --output-format json "…"` 退出后，`discover` 将其列为 `held: false`。`bind`（`model: "haiku"`）创建了 idle 的 Subagent Session，`externalProviderSessionId` 即该外部会话 ID。
+- 第一次 `resume`：Run 在 4 秒后 `failed`，`events` 为空。交付中的错误是 Claude Code 的 `Warning: no stdin data received in 3s, proceeding without it` 与 `Error: No deferred tool marker found in the resumed session …`。原因是 `src/subagents/providers/runtime/external-command.ts` 声明了 `stdin` 参数，却从不写入子进程，也不关闭其标准输入，所以 Claude、Codex、OpenCode 适配器经标准输入传递的提示词都到不了提供方。这影响所有真实的 `start` 与 `resume`；单元测试使用替身执行器，因此没有暴露出来。已在提交 `69be4bc4e` 中修复（启动后写入提示词并关闭标准输入），并补充了用真实子进程验证提示词经标准输入到达的测试。
+- 重启调试实例后再次 `resume`：Run `succeeded`，最终回复 `LEMON-5521 FIG-7070`（前半部分是外部会话中原有的口令，说明续接的确实是原会话）。`events` 返回一条 `message` 事件。Session 记录中的 `provider_session_id` 仍是外部 ID，`~/.claude/projects/` 下没有新增会话文件，这一轮追加在原会话文件中。
+- 另外两项拒绝路径：对被持有的会话执行 `bind` 返回 `subagent.external_session_held`。已绑定的会话被另一个 `claude -p --resume` 进程打开后（该进程一启动就以原会话 ID 出现在 `claude agents --json` 中，不必等第一条消息），`resume` 返回 `subagent.external_session_held` 且没有启动 Run。
+
+### 6. 停止后台会话（已验证）
+
+- `claude --bg` 要求工作目录已被信任：在本身是 Git 仓库根目录的一次性目录中，它以退出码 1 报“Workspace not trusted”。移走这个一次性目录的 `.git` 后，工作目录归入上层仓库，命令成功并输出短 ID。本次没有修改 Claude Code 的信任配置。
+- `claude agents --json` 中该条目为 `kind: "background"`、`id: "0f457782"`、`sessionId` 是以该短 ID 开头的 UUID、`status: "idle"`，另有文档未提到的字段 `state: "done"`（回复完成后）。
+- `stop_external` 返回 `outcome: "stopped"`，`observed` 为 `held: false`、`status: idle`。同一时刻 `~/.claude/daemon.log` 记录 `bg settled 0f457782 (killed)`，随后后台服务因 5 秒内没有客户端自行退出。后台进程已退出，默认的 `claude agents --json` 列表中不再有它，`claude agents --json --all` 中仍有它（`state: "done"`，不是 `stopped`），会话文件保留。
+- 对 `interactive` 会话执行 `stop_external` 返回 `unsupported`，原因说明只有后台会话有公开的停止接口，持有进程未受影响。
+
+### 7. stream-json 工具调用录制（已验证）
+
+用 ForgeRelay 实际使用的参数（`--print --output-format stream-json --verbose --dangerously-skip-permissions --model haiku`，提示词经标准输入传入）录制了一次真实运行，包含一次 Bash 调用和一次读取不存在文件的 Read 调用。现有归一化代码能正确处理真实格式，没有发现缺陷。真实格式与原手写数据的差异：同一条助手消息的思考块、文本块与工具调用块分属不同的 `assistant` 记录；工具结果的 `content` 是字符串；失败结果没有 `<tool_use_error>` 包裹，而是附带当前工作目录的提示；`system/init` 之前还有 `hook_started` / `hook_response` 记录。去掉本机路径与无关字段后，录制替换了 `claude-stream-tool-run.jsonl`（提交 `922552d6c`）。
+
+### 与文档不一致或文档未覆盖之处
+
+- 文档说 `stop` 后会话进入 stopped 状态。本机在 `claude stop` 之后看到 `--all` 列表中的 `state` 是 `done`。被停止的会话在停止前已经回复完毕，这可能影响取值，没有再做对照实验。
+- `claude agents --json` 的后台会话条目带有 `state` 字段，`claude -p` 持有者的 `kind` 是 `interactive`，文档都没有提到；它们不影响适配器的判定。
+- 第 3 项的读取限制，以及第 2 项中扣留状态只出现在持有进程输出中，现有参考文档都没有写明。
+
+### 仍未验证
+
+- 桌面端会话作为持有者时的投递表现。按约束，本次没有触碰用户现有的任何会话。
+- `crossSessionInbound: refuse` 与收件队列已满时的表现。
+- 正在执行一轮的（`busy`）后台会话被停止时的表现。
+
 ## 尚未验证的事项
 
 | 事项 | 影响 | 验证方式 |
 |---|---|---|
-| 对被持有的 Claude 交互式会话执行 `-p --resume` 的实际表现 | 目前只有文档证据，结论偏保守 | 命令行登录后，在一次性会话上实验 |
-| ForgeRelay 进程（非子进程）向其他会话投递时的送达与扣留表现 | 决定结果中各状态的报告方式 | 用一次性会话分别在需确认权限和绕过权限两种模式下实验 |
+| 对被持有的 Claude 交互式会话执行 `-p --resume` 的实际表现（2026-12-17 已验证：不拒绝，同一文件内并发写入并分叉，见“真实提供方验收（Claude）”第 4 项） | 确认 ForgeRelay 拒绝续接被持有会话是必要的 | 命令行登录后，在一次性会话上实验 |
+| ForgeRelay 进程（非子进程）向其他会话投递时的送达与扣留表现（2026-12-17 已验证：需确认权限的模式下被处理，绕过权限模式下被扣留并过期，ForgeRelay 均报告 `delivered`，见第 1、2 项） | 决定结果中各状态的报告方式 | 用一次性会话分别在需确认权限和绕过权限两种模式下实验 |
 | `codex queue` 对未接入 daemon 的会话是否有效 | 决定 Codex 被持有会话的覆盖范围 | 一次性 Codex 会话实验 |
 | Claude 消息帧格式在后续版本的变化 | 决定版本门控策略 | 跟踪发布说明，并在集成测试中覆盖 |
 
 ## 实验残留
 
 `claude -p` 登录失败的一次尝试在 `~/.claude/projects/-home-Akira-Projects-forgerelay/` 下留下了会话记录 `881c79a7-b883-43b7-ac44-c2bbc7f0e531.jsonl`（只有一条“未登录”的错误），没有删除。探测消息只投递给了调研所在会话自己，没有触碰其他会话。
+
+2026-12-17 的 Claude 验收结束后，持有者会话、后台会话与 7677 调试实例都已停止；后台会话用 `claude rm` 移出了列表，一次性目录及其在 `~/.claude/projects/` 下的会话记录都已删除。`claude --bg` 首次运行时创建的 `~/.claude/daemon/` 与 `~/.claude/daemon.log` 属于 Claude Code 自己的状态，予以保留。
