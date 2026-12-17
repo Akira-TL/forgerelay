@@ -17,7 +17,7 @@ import {
   extractOpenCodeFinalResponse,
   opencodeCommandArgs,
   parseOpenCodeJsonLines,
-} from "./adapters/opencode.js";
+} from "./adapters/opencode/opencode.js";
 import type { ExternalCommandRequest } from "./runtime/external-command.js";
 import {
   extractPiFinalResponse,

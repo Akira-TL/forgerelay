@@ -2,19 +2,19 @@ import type {
   SubagentProviderAdapter,
   SubagentRunInput,
   SubagentRunResult,
-} from "../contract.js";
+} from "../../contract.js";
 import {
   runExternalCommand,
   type ExternalCommandRunner,
-} from "../runtime/external-command.js";
-import { removeForgeRelayNodeModulesBinFromPath } from "../path.js";
+} from "../../runtime/external-command.js";
+import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
 import {
   asRecord,
   directString,
   readArray,
   requireFinalResponse,
   unwrapProviderPayload,
-} from "../shared.js";
+} from "../../shared.js";
 
 export class OpencodeSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "opencode" as const;
