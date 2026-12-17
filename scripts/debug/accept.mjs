@@ -323,6 +323,7 @@ try {
     "external-mcp",
     "workspace-tasks",
     "workspace-checkpoints",
+    "workspace-conversation-health",
     "batch-execution",
   ]);
   const hooksGuide = callTool(oauth.accessToken, sessionId, 78, "read", {
