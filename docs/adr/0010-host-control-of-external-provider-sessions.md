@@ -1,6 +1,6 @@
 # Host 可以控制非 ForgeRelay 创建的 provider 会话
 
-状态：已接受方向，实施方案待调研结论（见“调研计划”）。
+状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，“待用户裁定”中的事项确认后再进入实现。
 
 ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 coding runtime 会话，例如用户在终端或 Claude 桌面端开着的 Claude Code 会话。控制包括：列出会话及其状态、读取会话内容、向会话发送消息并取得回复、停止会话中正在进行的执行。典型用途是让 Host 代替用户照看、推动或收尾若干已有会话，而不只是委派全新的 Subagent。
 
@@ -11,12 +11,29 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 以下约束不依赖调研结论，任何实施方案都必须满足：
 
 1. **一次只有一个执行者。** 沿用 Subagent Session “同一时刻至多一个 active execution”的不变量。ForgeRelay 在每次发送前确认没有其他进程正在驱动该 provider 会话；无法确认或已被占用时返回 `subagent.busy` 一类的明确错误，不得静默派生会话副本、不得与正在运行的进程并发写同一会话历史。若 provider 自身在冲突时会创建副本，ForgeRelay 必须识别并拒绝这种结果，而不是把副本当作原会话报告给 Host。
-2. **不提升权限。** ForgeRelay 驱动外部会话时使用 ForgeRelay 配置的 profile 权限，不继承外部会话原有的权限模式；外部会话以绕过权限模式运行，不构成 ForgeRelay 以同样权限执行的理由。
+2. **不提升权限。** 由 ForgeRelay 自己启动执行时（续接未被持有的会话），使用 ForgeRelay 配置的 profile 权限，不继承外部会话原有的权限模式。向被其他进程持有的会话投递消息时，会话按用户为它设定的权限运行，由 provider 自身的入站控制把关；ForgeRelay 不伪造发送方的权限类别，不读取会话令牌或密钥文件冒充会话自身的子进程，不重试绕过被扣留或被拒绝的消息。（此条按调研 R2 修订）
 3. **Workspace 归属。** 外部会话只在其工作目录位于当前 Workspace 内时可见、可控；不跨 Workspace、不越过 allowed root。Composite Workspace 按成员 Workspace 各自判定。
 4. **不销毁用户数据。** 解除 ForgeRelay 对外部会话的控制、删除对应的 ForgeRelay 记录，都不得删除 provider 自己保存的会话记录、transcript 或 worktree，与“删除 checkout Workspace 不得删除用户项目目录”同理。
 5. **provider 机制留在 adapter。** 各 provider 发现、占用判定、发送与停止的具体机制只存在于对应 adapter 中，以能力声明暴露给核心层；不支持某项操作的 provider 明确返回不支持，不用“停止后再续接”等组合动作冒充。
 6. **不新增 Core tool。** 新操作挂在现有 `subagent.session` Capability 上，遵守 ADR-0002 的稳定核心工具面。
 7. **可审计。** 外部会话的发现、内容读取、发送与停止都作为 Activity 审计事实记录（ADR-0004）。读取到的会话内容按现有 activity 脱敏规则处理，默认向 Host 返回摘要和状态，全文需要显式请求。
+
+## 调研结论
+
+1. **按“是否被其他进程持有”区分两种控制方式，每次操作都重新判定。**
+   - 未被持有的会话：通过显式绑定成为 Subagent Session，之后复用现有 `resume`、`status`、`stop`，执行仍是 ForgeRelay 拥有的 Subagent Run。每次执行前再确认一次未被持有；无法确认时拒绝。
+   - 被持有的会话：ForgeRelay 只是投递方，不产生 Subagent Run。提供发现、投递消息、读取状态与记录三类操作，结果如实报告“已送达、已扣留、已拒绝”和会话当前状态。不提供停止操作，provider 有公开停止接口的情形（如 Claude 后台会话的 `claude stop`）除外。
+2. **对被持有的会话绝不续接。** Claude Code 文档说明，同一会话被两个进程同时续接时会丢消息。因此不能用 `-p --resume` 等续接命令代替投递。
+3. **各 provider 的投递入口：** Claude Code 使用有官方文档的会话收件套接字（跨会话消息功能）；Codex 使用官方的 `codex queue`；OpenCode 和 ACP 类 provider 第一期只支持未被持有的会话。
+4. **回复通过读取会话记录取得。** ForgeRelay 不实现 provider 的回复地址协议。Claude 会话记录是内部格式，读取时走官方接口，不直接解析 JSONL。
+5. **运行过程观察与本 ADR 合并设计。** ForgeRelay 自己执行的续接，其事件挂在 Subagent Run 上；被持有会话的过程只从会话记录读取，不复制进 Activity 审计。
+
+## 待用户裁定
+
+- **概念命名：** “被持有的外部会话”在 `CONTEXT.md` 中的正式名称，以及它与 Subagent Session 的关系是否作为新词条。
+- **默认开关：** 建议按 provider 配置，默认关闭；分“只读”（发现、读取）与“写入”（投递、续接、停止）两级；开启后不逐次审批。
+- **Claude 消息帧格式：** 收件套接字有文档，但消息行格式没有文档，是从可执行文件字符串推断并实验得到的。需要决定是否接受这个依赖，并以 `peerProtocol` 做版本门控。
+- **新增依赖：** 读取 Claude 会话记录需要引入 `@anthropic-ai/claude-agent-sdk`。
 
 ## 调研计划
 
