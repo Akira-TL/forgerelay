@@ -3,7 +3,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   ExternalProviderSessionHolderUnknownError,
+  ExternalProviderSessionNotHeldError,
   type ExternalProviderSessionCapability,
+  type ExternalProviderSessionDeliverInput,
+  type ExternalProviderSessionDeliveryResult,
   type ExternalProviderSessionDiscoverInput,
   type ExternalProviderSessionHolderInput,
   type ExternalProviderSessionHolderState,
@@ -15,6 +18,7 @@ import {
   type ExternalCommandRunner,
 } from "../runtime/external-command.js";
 import { asRecord, directString, errorMessage } from "../shared.js";
+import { deliverToClaudeInbox, type ClaudeInboxDeliveryOptions } from "./claude-inbox-delivery.js";
 import { claudeCommandEnvironment } from "./claude.js";
 
 export interface ClaudeActiveSession {
@@ -31,6 +35,7 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly delivery: ClaudeInboxDeliveryOptions = {},
   ) {}
 
   async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
@@ -55,6 +60,26 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
     const active = await this.activeSessions(input.signal);
     const session = active.find((entry) => entry.sessionId === input.providerSessionId);
     return session ? holderState(session) : { held: false, status: "idle" };
+  }
+
+  async deliver(input: ExternalProviderSessionDeliverInput): Promise<ExternalProviderSessionDeliveryResult> {
+    const active = await this.activeSessions(input.signal);
+    const session = active.find((entry) => entry.sessionId === input.providerSessionId);
+    if (!session) {
+      throw new ExternalProviderSessionNotHeldError(
+        `Claude session ${input.providerSessionId} is not held by a running Claude Code process.`,
+      );
+    }
+    const result = await deliverToClaudeInbox({
+      configDir: claudeConfigDir(this.env),
+      pid: session.pid,
+      sessionId: session.sessionId,
+      message: input.message,
+      options: this.delivery,
+    });
+    const observed = await this.holderStatus({ providerSessionId: input.providerSessionId, signal: input.signal })
+      .catch(() => undefined);
+    return { ...result, ...(observed ? { observed } : {}) };
   }
 
   private async activeSessions(signal?: AbortSignal): Promise<ClaudeActiveSession[]> {

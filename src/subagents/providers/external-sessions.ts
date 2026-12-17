@@ -70,3 +70,10 @@ export class ExternalProviderSessionHolderUnknownError extends Error {
     this.name = "ExternalProviderSessionHolderUnknownError";
   }
 }
+
+export class ExternalProviderSessionNotHeldError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ExternalProviderSessionNotHeldError";
+  }
+}
