@@ -1,6 +1,7 @@
-import { readdir } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
   ExternalProviderSessionHolderUnknownError,
   ExternalProviderSessionNotHeldError,
@@ -48,10 +49,19 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
       ...(session.name ? { name: session.name } : {}),
       ...(session.startedAt ? { startedAt: session.startedAt } : {}),
     }));
-    const workspaceRoot = resolve(input.workspaceRoot);
-    for (const sessionId of await this.storedSessionIds(workspaceRoot)) {
-      if (held.has(sessionId)) continue;
-      observations.push({ providerSessionId: sessionId, cwd: workspaceRoot, held: false, status: "idle" });
+    const roots = await workspaceRoots(input.workspaceRoot);
+    for (const session of await storedSessions()) {
+      if (held.has(session.sessionId) || !CLAUDE_SESSION_ID_PATTERN.test(session.sessionId)) continue;
+      if (!session.cwd || !roots.some((root) => pathInside(resolve(session.cwd!), root))) continue;
+      const startedAt = timestamp(session.createdAt);
+      observations.push({
+        providerSessionId: session.sessionId,
+        cwd: session.cwd,
+        held: false,
+        status: "idle",
+        ...(session.customTitle ? { name: session.customTitle } : {}),
+        ...(startedAt ? { startedAt } : {}),
+      });
     }
     return observations;
   }
@@ -102,21 +112,6 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
     return parseClaudeAgentsJson(stdout);
   }
 
-  private async storedSessionIds(workspaceRoot: string): Promise<string[]> {
-    const directory = join(claudeConfigDir(this.env), "projects", claudeProjectDirectoryName(workspaceRoot));
-    let entries;
-    try {
-      entries = await readdir(directory, { withFileTypes: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
-    return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
-      .map((entry) => entry.name.slice(0, -".jsonl".length))
-      .filter((sessionId) => CLAUDE_SESSION_ID_PATTERN.test(sessionId))
-      .sort();
-  }
 }
 
 const CLAUDE_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -155,8 +150,24 @@ export function parseClaudeAgentsJson(output: string): ClaudeActiveSession[] {
   });
 }
 
-export function claudeProjectDirectoryName(cwd: string): string {
-  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+async function storedSessions(): Promise<SDKSessionInfo[]> {
+  const { listSessions } = await import("@anthropic-ai/claude-agent-sdk");
+  return listSessions();
+}
+
+async function workspaceRoots(workspaceRoot: string): Promise<string[]> {
+  const resolved = resolve(workspaceRoot);
+  try {
+    const canonical = await realpath(resolved);
+    return canonical === resolved ? [resolved] : [resolved, canonical];
+  } catch {
+    return [resolved];
+  }
+}
+
+function pathInside(path: string, root: string): boolean {
+  const relation = relative(root, path);
+  return relation === "" || (relation !== ".." && !relation.startsWith(`..${sep}`) && !isAbsolute(relation));
 }
 
 function claudeConfigDir(env: NodeJS.ProcessEnv): string {

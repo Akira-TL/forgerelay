@@ -86,10 +86,11 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 ## Claude Code
 
 - 被持有的会话来自 `claude agents --json`（命令可用 `CLAUDE_COMMAND` 覆盖）。列表中的会话均视为被持有，`status` 直接对应 `busy` / `idle`。命令失败或输出不是 JSON 数组时，持有状态视为无法判定。
-- 未被持有的会话来自 `$CLAUDE_CONFIG_DIR/projects/<编码后的 Workspace 根目录>/` 下的 `<sessionId>.jsonl` 文件名（默认目录 `~/.claude/projects/`），只读文件名，不读内容；已出现在 `claude agents --json` 中的会话不重复列出。目录编码规则为把路径中非字母数字字符替换为 `-`。
-- 已知局限：
-  - 编码有损，只能可靠地把 Workspace 根目录本身对应的目录归属到该 Workspace，因此未被持有的会话只列出工作目录恰为 Workspace 根目录的会话；工作目录在子目录中的未持有会话需要读取会话元数据才能判定，留给引入 Agent SDK 的 #344。
-  - 两个不同路径编码后可能相同（例如 `/a/b-c` 与 `/a/b/c`），此时未持有会话的归属可能误判；Claude Code 对超长路径的截断编码也未处理。#344 改用 Agent SDK 的会话信息后可以消除这两点。
+- 未被持有的会话通过 `@anthropic-ai/claude-agent-sdk` 的 `listSessions()` 取得：SDK 读取 `$CLAUDE_CONFIG_DIR/projects/`（默认 `~/.claude/projects/`）下全部项目目录中的会话元数据，其中的 `cwd` 是会话真实的工作目录。适配器只保留工作目录位于 Workspace 根目录（按原路径与真实路径两种形式比较）之内的会话，已出现在 `claude agents --json` 中的会话不重复列出；核心层随后再做一次真实路径包含判断。名称取用户用 `/rename` 设置的标题，`startedAt` 取会话首条记录的时间。
+- 因为归属按会话记录中的 `cwd` 判定，不再依赖编码后的项目目录名：工作目录在子目录中的未持有会话可以列出，编码相同的不同路径（例如 `/a/b-c` 与 `/a/b/c`）不会互相混淆，超长路径的截断编码也不影响归属。
+- SDK 从进程环境变量 `CLAUDE_CONFIG_DIR` 读取配置目录，不使用适配器构造时传入的环境对象；ForgeRelay 运行时两者相同。
+- `listSessions()` 不带目录参数时会扫描所有项目目录，每个会话文件只读取头尾元数据。会话数量很多时发现会相应变慢。
+- `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external-session-boundaries.test.ts` 断言其他源码文件都不导入它。该包通过可选依赖附带各平台的 Claude Code 可执行文件，安装体积因此增大；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
 
 ### 投递
 
