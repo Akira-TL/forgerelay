@@ -158,7 +158,7 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 依据：本机 OpenCode 1.18.34 的 `--help` 与其可执行文件中打包的实现，未打开或改动任何真实会话。
 
 - **会话列表。** `opencode session list --format json` 输出 JSON 数组，每项含 `id`、`title`、`updated`、`created`（毫秒时间戳）、`projectId` 与 `directory`（会话的工作目录）；没有会话时不输出任何内容。命令只列出当前目录所属 OpenCode 项目（Git 仓库按根提交识别，非 Git 目录归入全局项目）的根会话，不含子会话，按更新时间倒序，默认最多 100 条。适配器以 Workspace 根目录为工作目录执行 `opencode session list --format json --max-count 1000 --pure`（命令可用 `OPENCODE_COMMAND` 覆盖）：`--max-count` 放宽默认条数，`--pure` 不加载外部插件，避免列表命令触发插件副作用。随后按 `directory` 的原路径与真实路径保留位于 Workspace 内的会话。同一仓库的其他工作树中的会话也会出现在列表里，由这一步排除；Workspace 子目录中属于另一个 Git 仓库的会话不在列表里，不会被发现。
-- **持有状态无法判定。** OpenCode 的会话忙闲状态（`SessionStatus`）只保存在打开该会话的 opencode 进程内存中，数据库中没有记录哪个进程打开了哪个会话；TUI 默认在随机端口上启动自己的 server，也没有公开的实例登记，ForgeRelay 无法枚举正在运行的 server 去逐个查询。按规格“无法判定即拒绝”：
+- **持有状态无法判定。** OpenCode 的会话忙闲状态（`SessionStatus`）只保存在打开该会话的 opencode 进程内存中，数据库中没有记录哪个进程打开了哪个会话；TUI 默认不监听任何端口（工作线程内 RPC），`serve`/`web` 监听的端口也没有实例登记，ForgeRelay 无法枚举持有者去逐个查询；1.18.34 也没有会话锁，多个进程可以同时写同一会话（见 `docs/reference/research/2026-12-provider-session-holder-detection.md`）。按规格“无法判定即拒绝”：
   - `discover`：Workspace 内没有 OpenCode 会话时返回空列表；有会话时抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`，不列出任何会话，也不把它们标为未被持有；
   - `holderStatus`：总是抛出同一错误。因此 `bind` 在找到会话后返回 `subagent.external_session_holder_unknown`，找不到时返回 `subagent.external_session_not_found`；
   - 列表命令失败或输出不是 JSON 数组时作为普通错误返回，不归为持有状态无法判定。

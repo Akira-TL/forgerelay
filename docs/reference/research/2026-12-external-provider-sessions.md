@@ -48,7 +48,7 @@
 ## R3 其他 provider
 
 1. **Codex：有官方投递命令。**（文档 + `--help`）`codex queue --thread <UUID或名称> --message <文本> [--resume]`（0.149.0 起），底层是 app-server 的 `thread/queue/add`。它覆盖交互式、`exec` 和自定义来源的活动会话；忙碌的会话在安全点处理消息；`--resume` 依赖本机 daemon。未被持有的会话可以用 `codex exec resume <id>` 续接，这正是现有 Codex 适配器的做法。未验证：用户以 `--no-daemon` 方式打开的会话能否收到。
-2. **OpenCode：需要知道 server 地址。**（`--help`）`opencode run --attach <url> --session <id>` 可以向运行中的 server 发消息，但 TUI 默认监听随机端口，ForgeRelay 无法可靠发现。`opencode session list`、`opencode export` 可用于发现和读取。第一期只建议支持未被持有的会话（`opencode run --session`）。
+2. **OpenCode：需要知道 server 地址。**（`--help`）`opencode run --attach <url> --session <id>` 可以向运行中的 server 发消息，但用户打开的 TUI 默认不监听任何端口（走工作线程内的 RPC），`serve`/`web` 才监听端口（默认先试 4096），且都没有实例登记，ForgeRelay 无法可靠发现。（2026-12-17 更正，依据见 2026-12-provider-session-holder-detection.md）`opencode session list`、`opencode export` 可用于发现和读取。第一期只建议支持未被持有的会话（`opencode run --session`）。
 3. **ACP：只能加载持久化的会话。**（协议文档）`loadSession` 与 `sessionCapabilities.resume` 是 Agent 声明的能力，用途包括“在不同 Client 实例之间共享会话”。协议没有规定多个 Client 同时附着同一会话的行为。ForgeRelay 启动自己的 Agent 进程，无法触达其他 Client 进程中正在运行的会话。
 4. **Pi：** 本机未安装，未调研。
 
