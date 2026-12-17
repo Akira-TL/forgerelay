@@ -136,10 +136,33 @@
 
 **推荐：** 对本机的 OpenCode 1.18.34 维持拒绝。源码中既没有会话锁，也没有实例登记，任何预检都无法排除竞态，也没有 Codex 那样执行时的兜底拒绝。若产品上需要“对 OpenCode 会话继续工作”，可靠路径是 D（分叉），而不是判定持有状态。C 只有在决定支持 OpenCode 2.x 后才值得做，且仍需保留“无法判定”分支。
 
+## 已确认：`codex exec resume` 的写锁冲突（实验，2026-12-17）
+
+在临时 `CODEX_HOME`（位于 `.forgerelay-debug/` 下，用完删除，未触碰 `~/.codex`）中，以 Codex CLI 0.177.3 实验。模型请求指向本机一个只记录请求的假 Responses 端点（`config.toml` 中自定义 `model_provider`，`base_url` 为 `127.0.0.1`），由此可判断冲突前是否发生过模型调用。先用 `codex exec` 建出一个线程，再分两种方式制造第一个写入者：
+
+- **辅助进程持锁**：`flock -x <CODEX_HOME>/thread-writer-locks/<id>.lock -c 'sleep 30'`；
+- **真实 Codex 持锁**：另一个 `codex exec resume <id>` 正在等待（假端点挂起不响应）。
+
+两种情况下第二个 `codex exec --json … resume <id>` 的结果相同：
+
+- **退出码 1**，约 1 秒内退出，不等待；
+- **标准输出为空**：不输出 `thread.started` 或任何 JSON 事件；
+- **标准错误**（时间戳与线程 ID 为示例）：
+
+  ```text
+  2026-12-17T11:22:24.447848Z ERROR codex_core::session::session: failed to initialize thread persistence: thread-store conflict: thread <id> already has an active writer
+  2026-12-17T11:22:24.447962Z ERROR codex_core::session: Failed to create session: thread-store conflict: thread <id> already has an active writer
+  Error: thread/resume: thread/resume failed: thread <id> already has an active writer (code -32600)
+  ```
+
+- **冲突发生在任何模型调用之前**：第二个进程运行期间假端点没有收到请求；对照组（无持有者）的同一命令会发出 `POST /v1/responses`。
+- 真实 Codex 持锁时，`/proc/locks` 中该锁文件 inode 对应一条 `FLOCK ADVISORY WRITE` 记录，PID 为持锁的 `codex` 进程；持锁进程退出后记录消失，下一次续接成功。
+
+实验中还观察到 **`/proc/locks` 的一个盲区**：`flock` 命令加锁后其父进程被杀，锁随继承的文件描述符留在子进程 `sleep` 中，第二个续接仍然冲突，但 `/proc/locks` 已不再列出这条锁。Linux 内核在加锁进程已退出（或其 PID 在观察者的 PID 命名空间中不可见）时不显示该条记录（Linux `fs/locks.c` 的 `locks_show` 在转换后的 PID 为 0 时跳过，与实验现象一致）。Codex 在自己的进程中持锁，Rust 标准库默认以 `O_CLOEXEC` 打开文件（推断：锁描述符不会被它启动的命令继承），正常情况下记录可见；但在“加锁进程已退出而描述符被继承”或“持锁进程位于观察者看不到的 PID 命名空间”时，`/proc/locks` 的“无记录”不能证明未被持有。因此 `/proc/locks` 只作为预检，执行时的写锁冲突仍是最终仲裁。
+
 ## 仍无法确认的事项
 
-1. `codex exec resume` 在 0.177.3 上遇到冲突时的确切退出码与标准错误格式。源码确认错误文本来源，第三方日志（0.150.1）记录为退出码 1、标准错误含 `thread-store conflict: thread <id> already has an active writer`；本次按要求未对真实会话做实验。可以在临时 `CODEX_HOME` 中用两个进程复现。
-2. VS Code 扩展是否使用与终端相同的 `CODEX_HOME`。若扩展设置了不同的 `CODEX_HOME`，它的线程与锁都在另一个命名空间，方案 A、B1 都看不到。
-3. macOS 与 Windows 上的预检手段未实测（B2、B3）；`flock` 在网络文件系统上的行为未调研。
-4. OpenCode 1.18.34 两个进程并发在同一会话上跑回合的实际后果（交错写入）是由源码推断，未实验。
-5. Conductor、Sculptor、Terragon、Crystal、Zed ACP 客户端未调研；`codex-acp` 的冲突行为只来自 compozy 的记录。
+1. VS Code 扩展是否使用与终端相同的 `CODEX_HOME`。若扩展设置了不同的 `CODEX_HOME`，它的线程与锁都在另一个命名空间，方案 A、B1 都看不到。
+2. macOS 与 Windows 上的预检手段未实测（B2、B3）；`flock` 在网络文件系统上的行为未调研。
+3. OpenCode 1.18.34 两个进程并发在同一会话上跑回合的实际后果（交错写入）是由源码推断，未实验。
+4. Conductor、Sculptor、Terragon、Crystal、Zed ACP 客户端未调研；`codex-acp` 的冲突行为只来自 compozy 的记录。
