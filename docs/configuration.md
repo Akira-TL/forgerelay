@@ -960,6 +960,41 @@ on the server. The default commands are `codex`, `claude`, `opencode`, `pi`,
 `cursor-agent`, and `copilot`. Override the first four when needed with
 `CODEX_COMMAND`, `CLAUDE_COMMAND`, `OPENCODE_COMMAND`, or `PI_COMMAND`.
 
+### External Provider Sessions
+
+External Provider Sessions are provider-persisted sessions that ForgeRelay did
+not create, such as a Claude Code conversation the user has open in a terminal
+or the desktop app (see `CONTEXT.md` and ADR-0010). Access to them is off by
+default and is enabled per provider in the user `config.json`:
+
+```json
+{
+  "subagents": true,
+  "externalProviderSessions": {
+    "claude": "read"
+  }
+}
+```
+
+| Value | Effect |
+| --- | --- |
+| `off` | Default for every provider. `subagent.session` refuses External Provider Session operations for that provider with `subagent.external_session_disabled`. |
+| `read` | Discover sessions and read their status and record. |
+| `write` | Everything in `read`, plus bind, deliver, and stop where the provider supports them. |
+
+Enabling a level is the user's one-time risk acknowledgement; ForgeRelay does
+not ask again per call. Provider inbound controls such as Claude Code's
+`crossSessionInbound` and `dialogExpiry` still apply. The setting is read from
+the User scope only, has no environment-variable override, requires `subagents`
+to be enabled, and takes effect after a restart. Providers whose adapter does
+not implement an operation report `subagent.external_session_unsupported`
+regardless of the setting.
+
+Claude Code discovery runs `claude agents --json` (honouring `CLAUDE_COMMAND`)
+for held sessions and lists session file names under
+`$CLAUDE_CONFIG_DIR/projects/` (default `~/.claude/projects/`) for sessions that
+no process holds. ForgeRelay does not read the content of those files.
+
 The ForgeRelay-owned `subagents` capability guide teaches the current CLI
 workflow on demand:
 

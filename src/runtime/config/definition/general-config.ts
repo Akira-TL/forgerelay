@@ -2,6 +2,8 @@ import * as z from "zod/v4";
 import { defineConfigDomain } from "./definition.js";
 import type { ConfigFieldDefinition } from "./types.js";
 import { LISTEN_PORT_MIN, PORT_MAX } from "../validation/ports.js";
+import { SUBAGENT_PROVIDERS } from "../../../subagents/profiles.js";
+import { EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS } from "../../../subagents/providers/external-sessions.js";
 
 const USER_RUNTIME_SCOPES = ["runtime", "user", "built-in"] as const;
 const CONTEXT_SOURCE_SCOPES = ["runtime", "project-local", "project", "user", "built-in"] as const;
@@ -23,6 +25,11 @@ const retentionSchema = z.object({
   historyDays: z.number().int().min(1).max(36_500).optional(),
   orphanedAdministrativeState: z.boolean().optional(),
 }).strict();
+
+const externalProviderSessionsSchema = z.partialRecord(
+  z.enum(SUBAGENT_PROVIDERS),
+  z.enum(EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS),
+);
 
 const instructionNameSchema = z.string().trim().min(1).refine(
   (value) => value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\"),
@@ -171,6 +178,16 @@ export const generalConfigDefinition = defineConfigDomain({
       builtIn: literal(false),
       runtimeOverride: runtimeEnv("FORGERELAY_SUBAGENTS", (env) => readBooleanEnv(env, "FORGERELAY_SUBAGENTS")),
     }),
+    externalProviderSessions: field(
+      externalProviderSessionsSchema,
+      "Per-provider External Provider Session access: off, read (discover and read), "
+        + "or write (also bind, deliver, and stop).",
+      {
+        scopes: USER_SCOPES,
+        builtIn: computed("off for every provider."),
+        reload: "restart-required",
+      },
+    ),
     allowAgentLanguageServerInstall: field(z.boolean(), "Allow Agents to install ForgeRelay-managed Language Servers.", {
       scopes: USER_SCOPES,
       builtIn: literal(false),

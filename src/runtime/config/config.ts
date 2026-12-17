@@ -11,6 +11,7 @@ import {
   type ForgeRelayUserConfig,
 } from "./user-config.js";
 import type { RuntimePrivilegeState } from "../security/runtime-privilege.js";
+import type { ExternalProviderSessionsConfig } from "../../subagents/providers/external-sessions.js";
 import { DEFAULT_MEDIA_MAX_BYTES } from "../../mcp/operations/media-content.js";
 import { shellInstructionPath } from "../instructions/shell-instructions.js";
 import {
@@ -82,6 +83,7 @@ export interface ServerConfig {
   skillPaths: string[];
   instructionNames: string[];
   subagents: boolean;
+  externalProviderSessions: ExternalProviderSessionsConfig;
   allowAgentLanguageServerInstall: boolean;
   agentDir: string;
   systemInstructionsPath: string;
@@ -463,6 +465,7 @@ export function loadConfig(
     skillPaths: config.skillPaths ?? [...DEFAULT_SKILL_PATHS],
     instructionNames: config.instructionNames ?? [...DEFAULT_INSTRUCTION_NAMES],
     subagents: config.subagents === true,
+    externalProviderSessions: { ...config.externalProviderSessions },
     allowAgentLanguageServerInstall: config.allowAgentLanguageServerInstall === true,
     agentDir: resolve(expandHomePath(config.agentDir ?? defaultAgentDir())),
     systemInstructionsPath: parseSystemInstructionsPath(config.systemInstructionsPath),

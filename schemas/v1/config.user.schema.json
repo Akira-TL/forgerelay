@@ -520,6 +520,39 @@
         "env": "FORGERELAY_SUBAGENTS"
       }
     },
+    "externalProviderSessions": {
+      "description": "Per-provider External Provider Session access: off, read (discover and read), or write (also bind, deliver, and stop).",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "codex",
+          "claude",
+          "opencode",
+          "pi",
+          "cursor",
+          "copilot"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "off",
+          "read",
+          "write"
+        ]
+      },
+      "x-forgerelay-scopes": [
+        "user",
+        "built-in"
+      ],
+      "x-forgerelay-merge": "replace",
+      "x-forgerelay-reload": "restart-required",
+      "x-forgerelay-sensitivity": "public",
+      "x-forgerelay-interpolation": "none",
+      "x-forgerelay-execution-effect": "none",
+      "x-forgerelay-computed-default": "off for every provider."
+    },
     "allowAgentLanguageServerInstall": {
       "description": "Allow Agents to install ForgeRelay-managed Language Servers.",
       "type": "boolean",

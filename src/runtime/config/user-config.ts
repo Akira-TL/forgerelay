@@ -20,6 +20,7 @@ import type { LanguageServerConfigInput } from "../../lsp/language-server-config
 import type { CommandShellPreference } from "../shell/command-shell-runtime.js";
 import type { ExternalMcpServersConfig } from "./external-mcp-config.js";
 import type { HookConfigInput } from "../../mcp/hooks/hooks.js";
+import type { ExternalProviderSessionsConfig } from "../../subagents/providers/external-sessions.js";
 import { parseConfigSource } from "./definition/definition.js";
 import { generalConfigDefinition } from "./definition/general-config.js";
 
@@ -53,6 +54,7 @@ export interface ForgeRelayUserConfig {
   commandShell?: CommandShellPreference;
   shellInstructions?: boolean;
   subagents?: boolean;
+  externalProviderSessions?: ExternalProviderSessionsConfig;
   languageServers?: LanguageServerConfigInput;
   allowAgentLanguageServerInstall?: boolean;
   mcpServers?: ExternalMcpServersConfig;

@@ -1,6 +1,10 @@
+import type { SubagentProvider } from "../profiles.js";
+
 export const EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS = ["off", "read", "write"] as const;
 
 export type ExternalProviderSessionAccess = (typeof EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS)[number];
+
+export type ExternalProviderSessionsConfig = Partial<Record<SubagentProvider, ExternalProviderSessionAccess>>;
 
 export type ExternalProviderSessionStatus = "busy" | "idle" | "unknown";
 
