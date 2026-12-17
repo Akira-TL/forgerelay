@@ -71,9 +71,20 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
   }
 
   async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {
+    const state = await this.daemonHolderStatus(input);
+    if (state.held) return state;
+    throw new ExternalProviderSessionHolderUnknownError(
+      `Codex thread ${input.providerSessionId} is not loaded by the local Codex app-server daemon; `
+        + "threads held by --no-daemon sessions, editor extensions, or codex exec cannot be detected.",
+    );
+  }
+
+  private async daemonHolderStatus(
+    input: ExternalProviderSessionHolderInput,
+  ): Promise<ExternalProviderSessionHolderState> {
     return this.appServer(input.signal, async (client) => {
       const loaded = await loadedThreadIds(client);
-      if (!loaded.has(input.providerSessionId)) return { held: false, status: "idle" };
+      if (!loaded.has(input.providerSessionId)) return { held: false, status: "unknown", providerStatus: "notLoaded" };
       const status = await client.request("thread/read", { threadId: input.providerSessionId, includeTurns: false })
         .then((result) => parseThreadStatus(asRecord(asRecord(result)?.thread)?.status))
         .catch(() => undefined);
@@ -82,7 +93,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
   }
 
   async deliver(input: ExternalProviderSessionDeliverInput): Promise<ExternalProviderSessionDeliveryResult> {
-    const before = await this.holderStatus({ providerSessionId: input.providerSessionId, signal: input.signal });
+    const before = await this.daemonHolderStatus({ providerSessionId: input.providerSessionId, signal: input.signal });
     if (!before.held) {
       throw new ExternalProviderSessionNotHeldError(
         `Codex thread ${input.providerSessionId} is not loaded by the local Codex app-server daemon.`,
@@ -91,7 +102,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     const oversized = codexQueueMessageLimitReason(input.message);
     if (oversized) return { outcome: "unsupported", reason: oversized };
     const result = await this.queue(input);
-    const observed = await this.holderStatus({ providerSessionId: input.providerSessionId, signal: input.signal })
+    const observed = await this.daemonHolderStatus({ providerSessionId: input.providerSessionId, signal: input.signal })
       .catch(() => undefined);
     return { ...result, ...(observed ? { observed } : {}) };
   }
@@ -231,7 +242,7 @@ function parseThreadStatus(value: unknown): CodexThreadStatus | undefined {
 }
 
 export function holderState(status: CodexThreadStatus, loaded: boolean): ExternalProviderSessionHolderState {
-  if (status.type === "notLoaded" && !loaded) return { held: false, status: "idle" };
+  if (status.type === "notLoaded" && !loaded) return { held: false, status: "unknown", providerStatus: "notLoaded" };
   if (status.type === "idle") return { held: true, status: "idle" };
   if (status.type === "active") {
     return {

@@ -47,7 +47,7 @@ test("Codex discovery is gated and reports daemon holder state for Workspace thr
   const result = structured(discovered).result as { sessions: Array<Record<string, unknown>> };
   assert.deepEqual(result.sessions.map((entry) => [entry.providerSessionId, entry.held, entry.status]), [
     [HELD, true, "busy"],
-    [STORED, false, "idle"],
+    [STORED, false, "unknown"],
   ]);
 
   await fake.setState({ threads: [], loaded: [], proxyError: "Error: failed to connect to socket" });
@@ -89,7 +89,7 @@ test("Codex delivery queues to held threads and reports provider refusals", asyn
   assert.equal((await fake.calls()).some((call) => call.argv.includes("resume")), false);
 });
 
-test("a not-held Codex thread binds, and resume is refused once the daemon holds it", async (t) => {
+test("Codex bind is refused because holders outside the daemon cannot be detected", async (t) => {
   const context = await codexFixture(t, { codex: "write" });
   await threads(context, [HELD]);
   const workspaceId = await openFixtureWorkspace(context);
@@ -101,24 +101,12 @@ test("a not-held Codex thread binds, and resume is refused once the daemon holds
   });
   assert.equal(errorCode(heldBind), "subagent.external_session_held");
 
-  const bound = await runSessionOperation(context.client, workspaceId, {
+  const unloadedBind = await runSessionOperation(context.client, workspaceId, {
     operation: "bind",
     provider: "codex",
     providerSessionId: STORED,
   });
-  assert.equal(bound.isError, undefined, text(bound));
-  const session = (structured(bound).result as { session: Record<string, unknown> }).session;
-  assert.equal(session.provider, "codex");
-  assert.equal(session.externalProviderSessionId, STORED);
-  assert.equal(session.status, "idle");
-
-  await threads(context, [HELD, STORED]);
-  const resumed = await runSessionOperation(context.client, workspaceId, {
-    operation: "resume",
-    sessionId: session.id,
-    prompt: "must not run",
-  });
-  assert.equal(errorCode(resumed), "subagent.external_session_held");
+  assert.equal(errorCode(unloadedBind), "subagent.external_session_holder_unknown");
 });
 
 async function codexFixture(

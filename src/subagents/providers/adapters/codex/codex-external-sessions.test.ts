@@ -69,10 +69,12 @@ test("discover lists Workspace threads with holder state from the local app-serv
       startedAt: "2025-12-06T05:46:40.000Z" },
     { providerSessionId: HELD_BUSY, cwd: join(workspace, "src"), held: true, status: "busy",
       providerStatus: "active:waitingOnApproval", startedAt: "2025-12-06T05:46:40.000Z" },
-    { providerSessionId: STORED, cwd: workspace, held: false, status: "idle", startedAt: "2025-12-06T05:48:20.000Z" },
+    { providerSessionId: STORED, cwd: workspace, held: false, status: "unknown", providerStatus: "notLoaded",
+      startedAt: "2025-12-06T05:48:20.000Z" },
     { providerSessionId: BROKEN, cwd: workspace, held: true, status: "unknown", providerStatus: "systemError",
       startedAt: "2025-12-06T05:46:40.000Z" },
-    { providerSessionId: LATE_PAGE, cwd: join(workspace, "src"), held: false, status: "idle",
+    { providerSessionId: LATE_PAGE, cwd: join(workspace, "src"), held: false, status: "unknown",
+      providerStatus: "notLoaded",
       startedAt: "2025-12-06T05:46:40.000Z" },
   ]);
   const calls = await fake.calls();
@@ -108,7 +110,10 @@ test("holder state comes from the loaded thread list and the thread status", asy
     status: "busy",
     providerStatus: "active:waitingOnApproval",
   });
-  assert.deepEqual(await sessions.holderStatus({ providerSessionId: STORED }), { held: false, status: "idle" });
+  await assert.rejects(
+    sessions.holderStatus({ providerSessionId: STORED }),
+    (error) => error instanceof ExternalProviderSessionHolderUnknownError,
+  );
 
   await fake.setState({ threads: threads(), loaded: [HELD_IDLE], readError: true });
   assert.deepEqual(await sessions.holderStatus({ providerSessionId: HELD_IDLE }), { held: true, status: "unknown" });

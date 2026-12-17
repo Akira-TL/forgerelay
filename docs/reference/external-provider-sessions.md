@@ -189,7 +189,7 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
   - `thread/read`（`includeTurns: false`）：单个线程的运行状态。
 - 判定规则：线程在 `thread/loaded/list` 中，或其 `status.type` 不是 `notLoaded`，即视为被持有。`active` 对应 `busy`，有 `activeFlags`（如 `waitingOnApproval`）时 `providerStatus` 为 `active:<flags>`；`idle` 对应 `idle`；`systemError` 等其他值为 `unknown`，原值放在 `providerStatus`。已加载但 `thread/read` 失败时报告被持有、状态 `unknown`。
 - 守护进程未运行时 `codex app-server proxy` 以非零码退出（“failed to connect to socket”），握手失败、超时（连续 15 秒无数据）或返回格式不符时同样处理：适配器抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`。适配器不启动守护进程。
-- **未覆盖的持有者。** 守护进程只知道自己加载的线程。以 `--no-daemon` 打开的 TUI、自带 app-server 的编辑器扩展（本机观察到 VS Code 扩展运行独立的 `codex` 进程）、独立运行的 `codex exec` 持有的线程，在守护进程看来是 `notLoaded`，会被判为未被持有。Codex 可执行文件中有线程写锁（`$CODEX_HOME/thread-writer-locks/<id>.lock`，错误文本 “failed to acquire thread writer lock”），推断第二个写入者会被 Codex 自己拒绝，但这只来自二进制字符串，未经实验验证，适配器也不读取这些锁文件。
+- **未覆盖的持有者，因此绑定被拒绝。** 守护进程只知道自己加载的线程。以 `--no-daemon` 打开的 TUI、自带 app-server 的编辑器扩展（本机观察到 VS Code 扩展运行独立的 `codex` 进程）、独立运行的 `codex exec` 持有的线程，在守护进程看来都是 `notLoaded`。按 ADR-0010“无法确认就拒绝”，适配器不把 `notLoaded` 当作未被持有：发现结果中这类线程为 `held: false`、`status: unknown`、`providerStatus: notLoaded`；供绑定与已绑定 Session 续接复查使用的 `holderStatus` 对它们抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`。因此本期 Codex 线程只能接收投递，不能绑定。Codex 可执行文件中有线程写锁（`$CODEX_HOME/thread-writer-locks/<id>.lock`，错误文本 “failed to acquire thread writer lock”），若经实验证实第二个写入者会被 Codex 拒绝，可据此放开绑定。投递只判定守护进程视图：未加载即 `subagent.external_session_not_held`。
 
 ### 发现
 
