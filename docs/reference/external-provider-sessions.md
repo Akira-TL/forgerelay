@@ -7,12 +7,13 @@
 | 位置 | 职责 |
 | --- | --- |
 | `src/subagents/providers/external/external-sessions.ts` | 提供方适配器契约中的外部会话能力，以及 `off` / `read` / `write` 访问级别类型。 |
-| `src/subagents/providers/adapters/claude/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取与投递入口。 |
+| `src/subagents/providers/adapters/claude/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取、投递入口与后台会话停止。 |
 | `src/subagents/providers/adapters/claude/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
 | `src/subagents/sessions/external/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
 | `src/subagents/sessions/external/operations/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
 | `src/subagents/sessions/external/operations/binding.ts` | 绑定操作，以及已绑定 Subagent Session 续接前的持有状态复查。 |
+| `src/subagents/sessions/external/operations/stop.ts` | 停止操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
 | `src/subagents/sessions/external/operations/record.ts` | 会话记录读取：摘要与全文的上限、内容规范化、Workspace 归属判定、结果形状。 |
 | `src/subagents/sessions/external/workspace-containment.ts` | 按真实路径判断会话工作目录是否位于 Workspace 内。 |
 | `src/subagents/sessions/capability/capability.ts` | 外部会话操作交给上面的核心模块；`resume` 前对已绑定的 Session 调用持有状态复查。 |
@@ -28,7 +29,7 @@
 - `holderStatus`：判定单个会话当前是否被持有、是否忙；绑定与已绑定 Session 的续接都依赖它；
 - `readRecord`：按提供方会话 ID 读取会话记录，返回工作目录、标题、创建与更新时间、记录条目总数，以及最近的至多 `maxEntries` 条条目；会话不存在时返回 `undefined`。条目沿用 Subagent Run 事件的形状（`message`、`tool_call`、`tool_result`、`error`），另带可选的时间 `at`；
 - `deliver`：向被持有的会话投递一条消息，返回 `delivered`、`held`、`refused` 或 `unsupported`，可附提供方原因与投递后观察到的持有状态；
-- `stop`：留给后续议题实现。
+- `stop`：停止一个被持有的会话，返回 `stopped` 或 `unsupported`，可附提供方原因与停止后观察到的持有状态。提供方对该会话没有公开停止接口时返回 `unsupported`，不抛错；停止命令本身失败时抛出原始错误。停止不得删除提供方的会话或会话记录。
 
 核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`。
 
@@ -86,6 +87,23 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 
 `bind` 与各类拒绝都作为 `capability` Activity 记录：请求摘要含 `operation`、`provider`、`providerSessionId`；成功结果记录提供方、外部 ID 与 Session 摘要；拒绝记录错误码与错误信息。已绑定 Session 的 `resume` 拒绝同样以错误码出现在该次调用的 Activity 中。
 
+## 停止操作
+
+`subagent.session` 的 `stop_external` 操作参数为 `provider` 与 `providerSessionId`，只在 `write` 级别可用。
+
+操作名不用 `stop`：`stop` 已是 Subagent Session 的操作，以 `sessionId` 取消 ForgeRelay 自己的 active Run，对已绑定的 Session 也是如此；外部会话的停止以提供方会话 ID 为对象，作用于另一个进程持有的会话，语义和授权级别都不同。若合用一个操作名并按参数区分，输入 schema 不再能按 `operation` 唯一判别，Host 也容易把两者混用。
+
+核心处理顺序与投递相同：
+
+1. 适配器缺少 `stop` 或 `discover` 时返回 `subagent.external_session_unsupported`；
+2. 访问级别低于 `write` 时返回 `subagent.external_session_disabled`；
+3. 重新执行一次发现，目标不在结果中或工作目录不在当前 Workspace 内时返回 `subagent.external_session_not_found`；目标未被持有时返回 `subagent.external_session_not_held`；无法判定持有状态时返回 `subagent.external_session_holder_unknown`；
+4. 调用适配器停止，返回 `outcome`（`stopped` 或 `unsupported`）、提供方原因 `reason`（如有）与停止后观察到的 `observed`。适配器抛出的其他错误按 Capability 通用规则成为 `execution_failed`，错误信息保留提供方输出。
+
+停止不创建 Subagent Session，不创建 Subagent Run，结果中没有 Session 或 Run ID；未被持有的会话不提供停止，应绑定后用 `stop` 管理 ForgeRelay 自己的执行。
+
+每次调用（包括被拒绝和失败的调用）记为一条 `capability` Activity。请求摘要含 `operation`、`provider` 与 `providerSessionId`；结果摘要与投递相同，含 `outcome`、`reason` 与观察到的 `held`、`status`。
+
 ## 读取操作
 
 `subagent.session` 的 `read` 操作需要 `provider` 与 `providerSessionId`，可选 `detail`（`summary` 默认，`full` 需显式给出）。`read` 与 `write` 级别可用，`off` 时拒绝。
@@ -122,3 +140,12 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 - 写入后在连接上等待 250 ms。期间收件端关闭连接（例如要求认证或行超长）时报告 `refused`，原因中附带收件端回传的内容（如有）；否则结束连接并报告 `delivered`。
 - **`delivered` 表示消息已写入会话的收件套接字，不表示会话已经处理它。** 从 Claude Code 2.1.311 可执行文件中的实现看，收件端不在这条连接上回传处理结果，扣留、拒绝、过期等状态只发往发送方自己的回复地址，而 ForgeRelay 没有回复地址。因此 `delivered` 的消息仍可能被会话的入站控制扣留（绕过权限模式下等待用户批准，`dialogExpiry` 后丢弃）、被 `crossSessionInbound: refuse` 拒绝，或因队列已满被丢弃。Claude Code 适配器目前不会报告 `held`。是否已处理需读取会话记录或观察状态回到空闲。
 - 投递后再执行一次 `claude agents --json` 得到 `observed`；此次查询失败时省略 `observed`，不影响投递结果。
+
+### 停止
+
+- 依据 Claude Code 官方文档：`claude agents --json` 的每个条目都有 `kind`，取值为 `interactive` 或 `background`；后台会话另有短 ID 字段 `id`，可用于 `claude attach`、`claude logs` 与 `claude stop`（[agent view](https://code.claude.com/docs/en/agent-view.md) 的 “Manage sessions from the shell” 一节）；CLI 参考把 `claude stop <id>` 说明为 “Stop a background session”（[CLI reference](https://code.claude.com/docs/en/cli-reference.md)）。交互式会话没有 `id`，也没有其他公开停止接口。
+- 适配器先执行 `claude agents --json`：目标不在列表中时抛出 `ExternalProviderSessionNotHeldError`；`kind` 不是 `background`（包括缺失）时返回 `unsupported`；`id` 缺失或不是以字母数字开头的 1 至 128 个字母数字、`_`、`-` 时也返回 `unsupported`，以免把异常取值当作命令选项传入。只有确认是后台会话才执行 `claude stop <id>`，宁可不停也不误停。
+- 停止只调用 `claude stop`，不调用 `claude rm`、`claude kill` 或结束进程。官方文档说明 `stop` 后会话进入 stopped 状态，会话记录保留，仍可 `claude --resume` 或 `claude respawn`；`rm` 才会把会话移出列表（记录仍保留），ForgeRelay 不执行它。
+- `claude stop` 退出码非零时，原始错误（含标准错误输出）交给核心，结果为 `execution_failed`，不报告 `stopped`。
+- 成功后再执行一次 `claude agents --json` 得到 `observed`。默认列表不含已停止的后台会话，因此停止后通常观察到 `held: false`、`status: idle`；此次查询失败时省略 `observed`。
+- 本机只观察到 `kind: interactive`，`background` 的取值与 `id` 字段以官方文档为准，尚未用真实后台会话验证。

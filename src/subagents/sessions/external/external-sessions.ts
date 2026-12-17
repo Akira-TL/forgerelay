@@ -14,6 +14,7 @@ import type { ExternalProviderSessionOperationInput } from "./external-session-s
 import { deliverExternalProviderSessionMessage } from "./operations/deliver.js";
 import { bindExternalProviderSession, type ExternalProviderSessionGate } from "./operations/binding.js";
 import { readExternalProviderSessionRecord } from "./operations/record.js";
+import { stopHeldExternalProviderSession } from "./operations/stop.js";
 
 export type ExternalProviderSessionPort = (
   provider: SubagentProvider,
@@ -62,6 +63,8 @@ export class ExternalProviderSessionOperations {
           capability.readRecord.bind(capability),
         );
       }
+      case "stop_external":
+        return stopHeldExternalProviderSession(input, scope, this.gate());
     }
   }
 

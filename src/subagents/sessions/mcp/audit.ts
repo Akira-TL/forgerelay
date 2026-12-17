@@ -153,7 +153,9 @@ function summarizeExternalMcpCapabilityResult(result: Record<string, unknown>): 
 
 function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Record<string, unknown> {
   if (result.operation === "discover") return summarizeExternalProviderSessionDiscovery(result);
-  if (result.operation === "deliver") return summarizeExternalProviderSessionDelivery(result);
+  if (result.operation === "deliver" || result.operation === "stop_external") {
+    return summarizeExternalProviderSessionOutcome(result);
+  }
   if (result.operation === "read") return summarizeExternalProviderSessionRecordRead(result);
   const summary: Record<string, unknown> = { operation: result.operation };
   if (result.operation === "bind") {
@@ -215,7 +217,7 @@ function summarizeExternalProviderSessionDiscovery(result: Record<string, unknow
   };
 }
 
-function summarizeExternalProviderSessionDelivery(result: Record<string, unknown>): Record<string, unknown> {
+function summarizeExternalProviderSessionOutcome(result: Record<string, unknown>): Record<string, unknown> {
   const observed = isAuditRecord(result.observed) ? result.observed : undefined;
   return {
     operation: result.operation,

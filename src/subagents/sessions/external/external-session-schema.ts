@@ -31,10 +31,20 @@ export type ExternalProviderSessionOperationInput =
       provider: SubagentProvider;
       providerSessionId: string;
       detail?: ExternalProviderSessionRecordDetail;
+    }
+  | {
+      operation: "stop_external";
+      provider: SubagentProvider;
+      providerSessionId: string;
     };
 
-export const EXTERNAL_PROVIDER_SESSION_OPERATIONS = ["discover", "deliver", "bind", "read"] as const satisfies readonly
-  ExternalProviderSessionOperationInput["operation"][];
+export const EXTERNAL_PROVIDER_SESSION_OPERATIONS = [
+  "discover",
+  "deliver",
+  "bind",
+  "read",
+  "stop_external",
+] as const satisfies readonly ExternalProviderSessionOperationInput["operation"][];
 
 export const externalProviderSessionInputSchemas = [
   z.object({
@@ -60,6 +70,11 @@ export const externalProviderSessionInputSchemas = [
     provider: z.enum(SUBAGENT_PROVIDERS),
     providerSessionId: z.string().min(1).max(256),
     detail: z.enum(EXTERNAL_PROVIDER_SESSION_RECORD_DETAILS).optional(),
+  }).strict(),
+  z.object({
+    operation: z.literal("stop_external"),
+    provider: z.enum(SUBAGENT_PROVIDERS),
+    providerSessionId: z.string().min(1).max(256),
   }).strict(),
 ] as const;
 

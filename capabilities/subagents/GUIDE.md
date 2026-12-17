@@ -22,7 +22,7 @@ name = subagent.session
 action = run
 ```
 
-当前支持十一个 operation：
+当前支持十二个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
@@ -34,7 +34,8 @@ action = run
 - `bind`：把一个未被其他进程持有的 External Provider Session 绑定为新的 Subagent Session；
 - `read`：读取一个 External Provider Session 的近期记录，默认返回摘要；
 - `events`：按游标读取 active Run 或 latest Run 的归一化事件；
-- `deliver`：向一个被其他进程持有的 External Provider Session 投递一条消息。
+- `deliver`：向一个被其他进程持有的 External Provider Session 投递一条消息；
+- `stop_external`：在 provider 提供公开停止接口时，停止一个被其他进程持有的 External Provider Session。
 
 `subagent.session` 不支持 `batch.execute`。
 
@@ -213,6 +214,36 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 - `subagent.external_session_not_found`：当前 Workspace 内没有这个会话。
 - `subagent.external_session_not_held`：没有进程持有该会话。投递只面向被持有的会话，ForgeRelay 不会为投递而续接它。
 - `subagent.external_session_holder_unknown`：无法判定持有状态，本次投递被拒绝。
+
+## stop_external：停止被持有的外部会话
+
+只有用户要求结束一个正在运行、且被其他进程持有的外部会话时才使用。需要该 provider 的设置为 `write`。先 `discover` 确认目标 `held: true`。
+
+```json
+{
+  "operation": "stop_external",
+  "provider": "claude",
+  "providerSessionId": "<discover 返回的 ID>"
+}
+```
+
+`stop_external` 与 `stop` 是两个操作：`stop` 以 `sessionId` 取消 ForgeRelay 自己的 Subagent Run；`stop_external` 以 `provider` 与 `providerSessionId` 指向 provider 自己的会话。已绑定的 Session 用 `stop`。
+
+返回 `outcome`：
+
+- `stopped`：provider 的公开停止接口已执行成功；`observed` 给出停止后观察到的 `held` 与 `status`。
+- `unsupported`：这个会话没有公开的停止接口，原因见 `reason`。Claude Code 只有后台会话可以停止，桌面端或终端里的交互式会话返回 `unsupported`。**会话仍在运行**，不要改用 `bash` 结束它的进程，把结果如实告诉用户。
+
+停止不删除 provider 的会话或会话记录，之后仍可以 `read`；结果中没有 Subagent Session 或 Run ID，停止不创建 Session 或 Run。
+
+错误：
+
+- `subagent.external_session_disabled`：设置不是 `write`。告知用户，不要自行修改配置。
+- `subagent.external_session_unsupported`：该 provider 不支持停止外部会话（当前只有 Claude Code 支持）。
+- `subagent.external_session_not_found`：当前 Workspace 内没有这个会话。
+- `subagent.external_session_not_held`：没有进程持有该会话，无需停止。
+- `subagent.external_session_holder_unknown`：无法判定持有状态，本次停止被拒绝。
+- `execution_failed`：provider 的停止命令失败，消息中带有 provider 的错误输出；不要重试到成功为止，先 `discover` 看会话当前状态。
 
 ## bind：绑定未被持有的外部会话
 
