@@ -69,12 +69,20 @@ export interface ExternalProviderSessionStopInput {
   signal?: AbortSignal;
 }
 
+export type ExternalProviderSessionStopOutcome = "stopped" | "unsupported";
+
+export interface ExternalProviderSessionStopResult {
+  outcome: ExternalProviderSessionStopOutcome;
+  reason?: string;
+  observed?: ExternalProviderSessionHolderState;
+}
+
 export interface ExternalProviderSessionCapability {
   discover?(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]>;
   holderStatus?(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState>;
   deliver?(input: ExternalProviderSessionDeliverInput): Promise<ExternalProviderSessionDeliveryResult>;
   readRecord?(input: ExternalProviderSessionRecordInput): Promise<ExternalProviderSessionRecord | undefined>;
-  stop?(input: ExternalProviderSessionStopInput): Promise<ExternalProviderSessionHolderState>;
+  stop?(input: ExternalProviderSessionStopInput): Promise<ExternalProviderSessionStopResult>;
 }
 
 export class ExternalProviderSessionHolderUnknownError extends Error {

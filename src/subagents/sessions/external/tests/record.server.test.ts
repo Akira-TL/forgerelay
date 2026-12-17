@@ -52,7 +52,7 @@ function harness(capabilityFor?: (provider: SubagentProvider) => ExternalProvide
       },
       stop: async () => {
         state.otherCalls.push("stop");
-        return { held: true, status: "idle" };
+        return { outcome: "stopped" };
       },
       readRecord: async (input) => {
         state.calls.push({ provider, providerSessionId: input.providerSessionId, maxEntries: input.maxEntries });

@@ -16,6 +16,8 @@ import {
   type ExternalProviderSessionRecordEntry,
   type ExternalProviderSessionRecordInput,
   type ExternalProviderSessionStatus,
+  type ExternalProviderSessionStopInput,
+  type ExternalProviderSessionStopResult,
 } from "../../external/external-sessions.js";
 import {
   runExternalCommand,
@@ -30,6 +32,7 @@ export interface ClaudeActiveSession {
   cwd: string;
   pid?: number;
   kind?: string;
+  backgroundId?: string;
   name?: string;
   status?: string;
   startedAt?: string;
@@ -121,6 +124,39 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
     };
   }
 
+  async stop(input: ExternalProviderSessionStopInput): Promise<ExternalProviderSessionStopResult> {
+    const active = await this.activeSessions(input.signal);
+    const session = active.find((entry) => entry.sessionId === input.providerSessionId);
+    if (!session) {
+      throw new ExternalProviderSessionNotHeldError(
+        `Claude session ${input.providerSessionId} is not held by a running Claude Code process.`,
+      );
+    }
+    if (session.kind !== CLAUDE_BACKGROUND_KIND) {
+      return {
+        outcome: "unsupported",
+        reason: `Claude Code exposes a public stop only for background sessions; this session's kind is `
+          + `${session.kind ? `"${session.kind}"` : "not reported"}.`,
+      };
+    }
+    if (!session.backgroundId || !CLAUDE_BACKGROUND_ID_PATTERN.test(session.backgroundId)) {
+      return {
+        outcome: "unsupported",
+        reason: "Claude Code did not report a usable background session ID for claude stop.",
+      };
+    }
+    await this.runner({
+      command: this.env.CLAUDE_COMMAND?.trim() || "claude",
+      args: ["stop", session.backgroundId],
+      env: claudeCommandEnvironment(this.env),
+      signal: input.signal,
+      label: "Claude",
+    });
+    const observed = await this.holderStatus({ providerSessionId: input.providerSessionId, signal: input.signal })
+      .catch(() => undefined);
+    return { outcome: "stopped", ...(observed ? { observed } : {}) };
+  }
+
   private async activeSessions(signal?: AbortSignal): Promise<ClaudeActiveSession[]> {
     let stdout: string;
     try {
@@ -142,6 +178,10 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
   }
 
 }
+
+const CLAUDE_BACKGROUND_KIND = "background";
+
+const CLAUDE_BACKGROUND_ID_PATTERN = /^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$/;
 
 const CLAUDE_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -165,6 +205,7 @@ export function parseClaudeAgentsJson(output: string): ClaudeActiveSession[] {
     if (!record || !sessionId || !cwd) return [];
     const name = directString(record.name);
     const kind = directString(record.kind);
+    const backgroundId = directString(record.id);
     const status = directString(record.status);
     const startedAt = timestamp(record.startedAt);
     return [{
@@ -172,6 +213,7 @@ export function parseClaudeAgentsJson(output: string): ClaudeActiveSession[] {
       cwd,
       ...(typeof record.pid === "number" ? { pid: record.pid } : {}),
       ...(kind ? { kind } : {}),
+      ...(backgroundId ? { backgroundId } : {}),
       ...(name ? { name } : {}),
       ...(status ? { status } : {}),
       ...(startedAt ? { startedAt } : {}),
