@@ -1018,9 +1018,14 @@ it, then restart ForgeRelay, if you need any of the following for Claude:
 - `discover` of Claude sessions that no process holds;
 - `bind` of a Claude session (only sessions that no process holds can be bound).
 
-For a global install use `npm install -g @anthropic-ai/claude-agent-sdk`; with
-`npx`, run `npx -p @akira-tl/forgerelay -p @anthropic-ai/claude-agent-sdk
-forgerelay serve`. Without it, `discover` still lists held sessions and marks
+Install it so that it lands in the same `node_modules` directory as
+`@akira-tl/forgerelay`, because ForgeRelay resolves it from its own package
+location: for a global install use `npm install -g @anthropic-ai/claude-agent-sdk`;
+for a project-local install use `npm install --prefix <dir>
+@anthropic-ai/claude-agent-sdk` with the same `<dir>` ForgeRelay was installed
+into (verified on a fresh packaged install); with `npx`, run
+`npx -p @akira-tl/forgerelay -p @anthropic-ai/claude-agent-sdk forgerelay serve`.
+Restart ForgeRelay after installing it. Without it, `discover` still lists held sessions and marks
 the result with `incomplete.reason`, `read` and `bind` of an unlisted session
 report `subagent.external_session_unsupported` with the reason, and `deliver`,
 `stop_external`, and the holder check before `resume` work unchanged.
