@@ -13,6 +13,7 @@ const LINE_LIMIT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".c
 // canonical flat paths for release tooling, schema URLs, and stable links. They
 // remain subject to all other architecture checks, including code line limits.
 const DIRECT_FILE_LIMIT_EXEMPT_DIRS = new Set([
+  "docs/adr",
   "docs/releases",
   "schemas/v1",
 ]);
