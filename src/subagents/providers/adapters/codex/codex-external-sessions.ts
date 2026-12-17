@@ -7,6 +7,7 @@ import {
   type ExternalProviderSessionDeliverInput,
   type ExternalProviderSessionDeliveryResult,
   type ExternalProviderSessionDiscoverInput,
+  type ExternalProviderSessionDiscovery,
   type ExternalProviderSessionHolderInput,
   type ExternalProviderSessionHolderState,
   type ExternalProviderSessionObservation,
@@ -60,7 +61,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     private readonly writerLocks: CodexWriterLockInspector = systemCodexWriterLockInspector,
   ) {}
 
-  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
+  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionDiscovery> {
     const roots = await workspaceRoots(input.workspaceRoot);
     const { threads, loaded } = await this.appServer(input.signal, async (client) => ({
       loaded: await loadedThreadIds(client),
@@ -69,7 +70,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     const inside = threads.filter((thread) => roots.some((root) => pathInside(resolve(thread.cwd), root)));
     const unloaded = inside.filter((thread) => thread.status.type === "notLoaded" && !loaded.has(thread.id));
     const locks = await this.inspectWriterLocks(unloaded.map((thread) => thread.id), input.signal);
-    return inside.map((thread): ExternalProviderSessionObservation => {
+    const sessions = inside.map((thread): ExternalProviderSessionObservation => {
       const lock = locks.get(thread.id);
       return {
         providerSessionId: thread.id,
@@ -79,6 +80,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
         ...(thread.createdAt ? { startedAt: thread.createdAt } : {}),
       };
     });
+    return { sessions };
   }
 
   async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {

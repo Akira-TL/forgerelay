@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExternalProviderSessionHolderUnknownError } from "../../external/external-sessions.js";
 import {
+  ExternalProviderSessionHolderUnknownError,
+  ExternalProviderSessionUnsupportedError,
+} from "../../external/external-sessions.js";
+import {
+  CLAUDE_AGENT_SDK_MISSING_REASON,
   ClaudeExternalProviderSessions,
+  isClaudeAgentSdkMissing,
+  loadClaudeAgentSdk,
   parseClaudeAgentsJson,
+  type ClaudeAgentSdk,
 } from "./claude-external-sessions.js";
 import { ClaudeSubagentAdapter } from "./claude.js";
 import { writeClaudeSessionFixture } from "./test-fixtures/claude-session-store.js";
@@ -110,7 +117,9 @@ try {
   assert.ok(adapter.externalSessions.discover);
   assert.ok(adapter.externalSessions.holderStatus);
 
-  const discovered = await adapter.externalSessions.discover({ workspaceRoot: workspace });
+  const discovery = await adapter.externalSessions.discover({ workspaceRoot: workspace });
+  assert.equal(discovery.incomplete, undefined);
+  const discovered = discovery.sessions;
   assert.deepEqual(JSON.parse(await readFile(argsFile, "utf8")), ["agents", "--json"]);
   const heldObservations = discovered.filter((entry) => entry.held);
   const storedObservations = discovered
@@ -210,8 +219,61 @@ try {
 
   process.env.CLAUDE_CONFIG_DIR = join(root, "missing-config");
   const withoutStore = new ClaudeExternalProviderSessions(undefined, env);
-  assert.equal((await withoutStore.discover({ workspaceRoot: workspace })).some((entry) => !entry.held), false);
+  const storeless = await withoutStore.discover({ workspaceRoot: workspace });
+  assert.equal(storeless.sessions.some((entry) => !entry.held), false);
   process.env.CLAUDE_CONFIG_DIR = claudeConfig;
+
+  const withoutSdk = new ClaudeExternalProviderSessions(undefined, env, {}, async () => undefined);
+  const partial = await withoutSdk.discover({ workspaceRoot: workspace });
+  assert.deepEqual(
+    partial.sessions.map((entry) => [entry.providerSessionId, entry.held]),
+    [[heldId, true], [busyId, true], ["44444444-4444-4444-8444-444444444444", true]],
+  );
+  assert.match(partial.incomplete?.reason ?? "", /not held by a running Claude Code process cannot be listed/);
+  assert.ok(partial.incomplete?.reason.includes(CLAUDE_AGENT_SDK_MISSING_REASON));
+  assert.deepEqual(await withoutSdk.holderStatus({ providerSessionId: busyId }), {
+    held: true,
+    status: "busy",
+    providerStatus: "busy",
+  });
+  for (const providerSessionId of [storedId, heldId, "99999999-9999-4999-8999-999999999999"]) {
+    await assert.rejects(
+      withoutSdk.readRecord({ providerSessionId, maxEntries: 5 }),
+      (error: unknown) =>
+        error instanceof ExternalProviderSessionUnsupportedError
+        && error.message.includes("@anthropic-ai/claude-agent-sdk is not installed"),
+    );
+  }
+
+  const sdkFailure = new Error("session store is corrupt");
+  const failingSdk: ClaudeAgentSdk = {
+    listSessions: async () => {
+      throw sdkFailure;
+    },
+    getSessionInfo: async () => {
+      throw sdkFailure;
+    },
+    getSessionMessages: async () => [],
+  };
+  const brokenSdk = new ClaudeExternalProviderSessions(undefined, env, {}, async () => failingSdk);
+  await assert.rejects(brokenSdk.discover({ workspaceRoot: workspace }), (error: unknown) => error === sdkFailure);
+  await assert.rejects(
+    brokenSdk.readRecord({ providerSessionId: storedId, maxEntries: 5 }),
+    (error: unknown) => error === sdkFailure,
+  );
+
+  const missingPackage = Object.assign(
+    new Error("Cannot find package '@anthropic-ai/claude-agent-sdk' imported from /opt/forgerelay/dist/x.js"),
+    { code: "ERR_MODULE_NOT_FOUND" },
+  );
+  const missingInnerDependency = Object.assign(
+    new Error("Cannot find package 'zod' imported from /opt/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs"),
+    { code: "ERR_MODULE_NOT_FOUND" },
+  );
+  assert.equal(isClaudeAgentSdkMissing(missingPackage), true);
+  assert.equal(isClaudeAgentSdkMissing(missingInnerDependency), false);
+  assert.equal(isClaudeAgentSdkMissing(new Error("'@anthropic-ai/claude-agent-sdk' failed to start")), false);
+  assert.equal(typeof (await loadClaudeAgentSdk())?.listSessions, "function");
 
   await writeFile(outputFile, "FAIL");
   await assert.rejects(

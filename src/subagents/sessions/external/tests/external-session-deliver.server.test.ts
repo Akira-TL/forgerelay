@@ -53,7 +53,7 @@ test("deliver reports each provider outcome with reason and observed status", as
   ];
   let next = 0;
   const context = await fixture(t, { claude: "write" }, () => ({
-    discover: async () => [observation("held-session", context.project, true)],
+    discover: async () => ({ sessions: [observation("held-session", context.project, true)] }),
     deliver: async (input) => {
       context.deliverCalls.push(input);
       return results[next++]!;
@@ -143,10 +143,12 @@ test("deliver creates no Subagent Session and no Subagent Run", async (t) => {
 
 test("deliver refuses targets that are not held, unknown, or outside the Workspace", async (t) => {
   const context = await fixture(t, { claude: "write" }, () => ({
-    discover: async () => [
-      observation("stored-session", context.project, false),
-      observation("outside-session", join(context.root, "outside"), true),
-    ],
+    discover: async () => ({
+      sessions: [
+        observation("stored-session", context.project, false),
+        observation("outside-session", join(context.root, "outside"), true),
+      ],
+    }),
     deliver: async (input) => {
       context.deliverCalls.push(input);
       return { outcome: "delivered" };
@@ -172,7 +174,7 @@ test("deliver refuses targets that are not held, unknown, or outside the Workspa
 test("deliver maps adapter holder errors to explicit refusals", async (t) => {
   let failure: Error = new ExternalProviderSessionNotHeldError("session closed before delivery");
   const context = await fixture(t, { claude: "write" }, () => ({
-    discover: async () => [observation("held-session", context.project, true)],
+    discover: async () => ({ sessions: [observation("held-session", context.project, true)] }),
     deliver: async () => {
       throw failure;
     },
@@ -191,7 +193,7 @@ test("deliver maps adapter holder errors to explicit refusals", async (t) => {
 
 test("providers without delivery report unsupported regardless of the setting", async (t) => {
   const context = await fixture(t, { claude: "write", codex: "write" }, (provider) =>
-    provider === "claude" ? { discover: async () => [] } : undefined
+    provider === "claude" ? { discover: async () => ({ sessions: [] }) } : undefined
   );
   const workspaceId = await openWorkspace(context);
 
@@ -268,7 +270,7 @@ function heldCapability(
   result: ExternalProviderSessionDeliveryResult,
 ): ExternalProviderSessionCapability {
   return {
-    discover: async () => [observation("held-session", context.project, true)],
+    discover: async () => ({ sessions: [observation("held-session", context.project, true)] }),
     deliver: async (input) => {
       context.deliverCalls.push(input);
       return result;

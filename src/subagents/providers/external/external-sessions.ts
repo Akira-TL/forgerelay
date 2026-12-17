@@ -22,6 +22,15 @@ export interface ExternalProviderSessionObservation extends ExternalProviderSess
   startedAt?: string;
 }
 
+export interface ExternalProviderSessionDiscoveryGap {
+  reason: string;
+}
+
+export interface ExternalProviderSessionDiscovery {
+  sessions: ExternalProviderSessionObservation[];
+  incomplete?: ExternalProviderSessionDiscoveryGap;
+}
+
 export interface ExternalProviderSessionDiscoverInput {
   workspaceRoot: string;
   signal?: AbortSignal;
@@ -78,7 +87,7 @@ export interface ExternalProviderSessionStopResult {
 }
 
 export interface ExternalProviderSessionCapability {
-  discover?(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]>;
+  discover?(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionDiscovery>;
   holderStatus?(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState>;
   deliver?(input: ExternalProviderSessionDeliverInput): Promise<ExternalProviderSessionDeliveryResult>;
   readRecord?(input: ExternalProviderSessionRecordInput): Promise<ExternalProviderSessionRecord | undefined>;
@@ -96,5 +105,12 @@ export class ExternalProviderSessionNotHeldError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "ExternalProviderSessionNotHeldError";
+  }
+}
+
+export class ExternalProviderSessionUnsupportedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ExternalProviderSessionUnsupportedError";
   }
 }

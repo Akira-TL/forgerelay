@@ -6,6 +6,7 @@ import type { ServerConfig } from "../../../runtime/config/config.js";
 import type { SubagentProvider } from "../../profiles.js";
 import {
   ExternalProviderSessionHolderUnknownError,
+  ExternalProviderSessionUnsupportedError,
   type ExternalProviderSessionAccess,
   type ExternalProviderSessionCapability,
   type ExternalProviderSessionObservation,
@@ -58,9 +59,11 @@ export class ExternalProviderSessionOperations {
         const capability = await this.capability(input.provider);
         if (!capability?.readRecord) throw unsupported(input.provider, "read");
         const access = this.requireAccess(input.provider, "read", "read");
-        return readExternalProviderSessionRecord(
-          { ...input, detail: input.detail ?? "summary", access, workspaceRoot: scope.workspaceRoot },
-          capability.readRecord.bind(capability),
+        return withUnsupportedErrors(input.provider, "read", () =>
+          readExternalProviderSessionRecord(
+            { ...input, detail: input.detail ?? "summary", access, workspaceRoot: scope.workspaceRoot },
+            capability.readRecord!.bind(capability),
+          )
         );
       }
       case "stop_external":
@@ -86,16 +89,22 @@ export class ExternalProviderSessionOperations {
     const capability = await this.capability(provider);
     if (!capability?.discover) throw unsupported(provider, "discover");
     const access = this.requireAccess(provider, "read", "discover");
-    const observed = await withHolderErrors(provider, () =>
+    const discovery = await withHolderErrors(provider, () =>
       capability.discover!({ workspaceRoot: scope.workspaceRoot })
     );
     const workspaceRoot = await canonicalPath(scope.workspaceRoot);
     const sessions: Record<string, unknown>[] = [];
-    for (const observation of observed) {
+    for (const observation of discovery.sessions) {
       if (!isPathInsideRoot(await canonicalPath(observation.cwd), workspaceRoot)) continue;
       sessions.push(publicObservation(provider, observation));
     }
-    return { operation: "discover", provider, access, sessions };
+    return {
+      operation: "discover",
+      provider,
+      access,
+      sessions,
+      ...(discovery.incomplete ? { incomplete: { reason: discovery.incomplete.reason } } : {}),
+    };
   }
 
   private requireAccess(
@@ -136,6 +145,24 @@ async function withHolderErrors<T>(provider: SubagentProvider, action: () => Pro
       throw new CapabilityError(
         "subagent.external_session_holder_unknown",
         `Holder state of ${provider} External Provider Sessions could not be determined: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
+async function withUnsupportedErrors<T>(
+  provider: SubagentProvider,
+  operation: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof ExternalProviderSessionUnsupportedError) {
+      throw new CapabilityError(
+        "subagent.external_session_unsupported",
+        `Provider ${provider} does not support External Provider Session ${operation} here: ${error.message}`,
       );
     }
     throw error;

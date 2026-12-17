@@ -19,10 +19,11 @@ export async function stopHeldExternalProviderSession(
   const capability = await gate.capability(provider);
   if (!capability?.stop || !capability.discover) throw gate.unsupported(provider, "stop_external");
   const access = gate.requireAccess(provider, "write", "stop_external");
-  const observations = await withStopErrors(gate, provider, providerSessionId, () =>
+  const discovery = await withStopErrors(gate, provider, providerSessionId, () =>
     capability.discover!({ workspaceRoot: scope.workspaceRoot })
   );
-  const target = observations.find((entry) => entry.providerSessionId === providerSessionId);
+  const target = discovery.sessions.find((entry) => entry.providerSessionId === providerSessionId);
+  if (!target && discovery.incomplete) throw notHeld(provider, providerSessionId);
   if (!target || !(await gate.insideWorkspace(target.cwd, scope.workspaceRoot))) {
     throw new CapabilityError(
       "subagent.external_session_not_found",

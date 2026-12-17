@@ -100,7 +100,7 @@ test("discover lists Workspace threads with holder state from the local app-serv
   await fake.setState({ threads: threads(), loaded: [HELD_IDLE, HELD_BUSY, BROKEN] });
   await fake.clearCalls();
 
-  const found = await sessions.discover({ workspaceRoot: workspace });
+  const found = (await sessions.discover({ workspaceRoot: workspace })).sessions;
 
   assert.deepEqual(found, [
     { providerSessionId: HELD_IDLE, cwd: workspace, held: true, status: "idle", name: "held idle",
@@ -133,7 +133,7 @@ test("a thread the daemon reports as loaded is held even when its listed status 
     threads: [{ id: STORED, cwd: workspace, status: { type: "notLoaded" } }],
     loaded: [STORED],
   });
-  const [observation] = await sessions.discover({ workspaceRoot: workspace });
+  const [observation] = (await sessions.discover({ workspaceRoot: workspace })).sessions;
   assert.deepEqual(
     { held: observation?.held, status: observation?.status, providerStatus: observation?.providerStatus },
     { held: true, status: "unknown", providerStatus: "notLoaded" },
@@ -276,7 +276,7 @@ test("an unloaded thread whose writer lock is held by another process is held", 
     status: "unknown",
     providerStatus: "writerLocked",
   });
-  const discovered = await sessions.discover({ workspaceRoot: workspace });
+  const discovered = (await sessions.discover({ workspaceRoot: workspace })).sessions;
   const stored = discovered.find((entry) => entry.providerSessionId === STORED);
   const late = discovered.find((entry) => entry.providerSessionId === LATE_PAGE);
   assert.deepEqual([stored?.held, stored?.status, stored?.providerStatus], [true, "unknown", "writerLocked"]);
@@ -311,7 +311,7 @@ test("an unloaded thread whose writer lock cannot be inspected stays undetermina
     (error: unknown) =>
       error instanceof ExternalProviderSessionHolderUnknownError && /permission denied/.test(error.message),
   );
-  const [stored] = (await sessions.discover({ workspaceRoot: workspace }))
+  const [stored] = (await sessions.discover({ workspaceRoot: workspace })).sessions
     .filter((entry) => entry.providerSessionId === STORED);
   assert.deepEqual([stored?.held, stored?.status, stored?.providerStatus], [false, "unknown", "notLoaded"]);
 

@@ -36,10 +36,11 @@ export async function deliverExternalProviderSessionMessage(
     );
   }
   const access = dependencies.requireWriteAccess();
-  const observations = await withProviderErrors(provider, providerSessionId, () =>
+  const discovery = await withProviderErrors(provider, providerSessionId, () =>
     capability.discover!({ workspaceRoot: dependencies.workspaceRoot })
   );
-  const target = observations.find((entry) => entry.providerSessionId === providerSessionId);
+  const target = discovery.sessions.find((entry) => entry.providerSessionId === providerSessionId);
+  if (!target && discovery.incomplete) throw notHeld(provider, providerSessionId);
   const workspaceRoot = await canonicalPath(dependencies.workspaceRoot);
   if (!target || !isPathInsideRoot(await canonicalPath(target.cwd), workspaceRoot)) {
     throw new CapabilityError(

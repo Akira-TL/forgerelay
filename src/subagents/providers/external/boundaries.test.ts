@@ -6,17 +6,31 @@ import test from "node:test";
 
 const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
+const CLAUDE_AGENT_SDK_SPECIFIER = String.raw`["']@anthropic-ai/claude-agent-sdk["']`;
+
 test("the Claude Agent SDK is imported only by the Claude adapter", async () => {
   const importers: string[] = [];
+  const reference = new RegExp(String.raw`(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)`
+    + CLAUDE_AGENT_SDK_SPECIFIER);
   for (const file of await sourceFiles(sourceRoot)) {
     const text = await readFile(file, "utf8");
-    if (/["']@anthropic-ai\/claude-agent-sdk["']/.test(text)) importers.push(portable(relative(sourceRoot, file)));
+    if (reference.test(text)) importers.push(portable(relative(sourceRoot, file)));
   }
   assert.ok(importers.length > 0);
   const outsideAdapter = importers.filter((file) =>
     !/^subagents\/providers\/adapters\/claude\/[^/]+\.ts$/.test(file) || file.endsWith(".test.ts")
   );
   assert.deepEqual(outsideAdapter, []);
+});
+
+test("the optional Claude Agent SDK is never loaded by a static runtime import", async () => {
+  const staticImport = new RegExp(String.raw`(?:^|\n)\s*import\s+(?!type\b)[^;]*?\bfrom\s*`
+    + CLAUDE_AGENT_SDK_SPECIFIER + String.raw`|(?:^|\n)\s*import\s+` + CLAUDE_AGENT_SDK_SPECIFIER);
+  const offenders: string[] = [];
+  for (const file of await sourceFiles(sourceRoot)) {
+    if (staticImport.test(await readFile(file, "utf8"))) offenders.push(portable(relative(sourceRoot, file)));
+  }
+  assert.deepEqual(offenders, []);
 });
 
 test("core External Provider Session modules contain no provider names or provider mechanics", async () => {

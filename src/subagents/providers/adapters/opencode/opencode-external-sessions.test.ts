@@ -43,7 +43,7 @@ try {
   })), null, 2);
 
   await writeFile(outputFile, "");
-  assert.deepEqual(await capability.discover({ workspaceRoot: workspace }), []);
+  assert.deepEqual(await capability.discover({ workspaceRoot: workspace }), { sessions: [] });
   assert.deepEqual(JSON.parse(await readFile(invocationFile, "utf8")), {
     args: ["session", "list", "--format", "json", "--max-count", "1000", "--pure"],
     cwd: await realpath(workspace),
@@ -54,7 +54,7 @@ try {
     join(root, "work", "space"),
     "/elsewhere",
   ]));
-  assert.deepEqual(await capability.discover({ workspaceRoot: workspace }), []);
+  assert.deepEqual(await capability.discover({ workspaceRoot: workspace }), { sessions: [] });
 
   for (const directory of [workspace, join(workspace, "packages", "core"), join(linkedWorkspace, "packages")]) {
     await writeFile(outputFile, sessionList(["/elsewhere", directory]));

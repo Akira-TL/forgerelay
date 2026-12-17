@@ -4,9 +4,9 @@ import {
   ExternalProviderSessionHolderUnknownError,
   type ExternalProviderSessionCapability,
   type ExternalProviderSessionDiscoverInput,
+  type ExternalProviderSessionDiscovery,
   type ExternalProviderSessionHolderInput,
   type ExternalProviderSessionHolderState,
-  type ExternalProviderSessionObservation,
 } from "../../external/external-sessions.js";
 import {
   runExternalCommand,
@@ -28,14 +28,14 @@ export class OpenCodeExternalProviderSessions implements ExternalProviderSession
     private readonly env: NodeJS.ProcessEnv = process.env,
   ) {}
 
-  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
+  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionDiscovery> {
     const roots = await workspaceRoots(input.workspaceRoot);
     const sessions: OpenCodeStoredSession[] = [];
     for (const session of await this.storedSessions(input.workspaceRoot, input.signal)) {
       const directory = await canonicalPath(session.directory);
       if (roots.some((root) => pathInside(directory, root))) sessions.push(session);
     }
-    if (sessions.length === 0) return [];
+    if (sessions.length === 0) return { sessions: [] };
     throw holderUnknown(
       `${sessions.length} OpenCode session${sessions.length === 1 ? "" : "s"} in this Workspace`,
     );

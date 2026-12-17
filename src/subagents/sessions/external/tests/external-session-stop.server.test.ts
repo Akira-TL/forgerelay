@@ -43,11 +43,13 @@ async function harness(
 
 function heldStoppable(result: ExternalProviderSessionStopResult) {
   return (state: { project: string; stopCalls: string[] }): ExternalProviderSessionCapability => ({
-    discover: async () => [
-      observation("background-session", state.project, true),
-      observation("stored-session", state.project, false),
-      observation("outside-session", "/elsewhere", true),
-    ],
+    discover: async () => ({
+      sessions: [
+        observation("background-session", state.project, true),
+        observation("stored-session", state.project, false),
+        observation("outside-session", "/elsewhere", true),
+      ],
+    }),
     stop: async (input) => {
       state.stopCalls.push(input.providerSessionId);
       return result;
@@ -81,7 +83,7 @@ test("stop_external requires the write level for the provider", async (t) => {
 
 test("stop_external is unsupported when the provider declares no stop", async (t) => {
   const h = await harness(t, { claude: "write", codex: "write" }, (state) => ({
-    discover: async () => [observation("background-session", state.project, true)],
+    discover: async () => ({ sessions: [observation("background-session", state.project, true)] }),
   }));
   assert.equal(errorCode(await stopExternal(h, {})), "subagent.external_session_unsupported");
   assert.equal(errorCode(await stopExternal(h, { provider: "codex" })), "subagent.external_session_unsupported");

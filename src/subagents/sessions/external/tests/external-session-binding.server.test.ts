@@ -49,7 +49,7 @@ test("bind requires write access, a supporting provider and a known session insi
   assert.match(errorMessage(disabled), /externalProviderSessions\.claude/);
 
   const context = await fixture(t, { claude: "write", codex: "write" });
-  context.portFor = (provider) => provider === "codex" ? { discover: async () => [] } : context.fake;
+  context.portFor = (provider) => provider === "codex" ? { discover: async () => ({ sessions: [] }) } : context.fake;
   const workspaceId = await openWorkspace(context);
   await mkdir(join(context.root, "outside"), { recursive: true });
   context.observations.push(
@@ -359,7 +359,7 @@ async function fixture(
     discover: async () => {
       context.portCalls.push("discover");
       if (context.holderUnknown) throw new ExternalProviderSessionHolderUnknownError("listing failed");
-      return context.observations;
+      return { sessions: context.observations };
     },
     holderStatus: async ({ providerSessionId }) => {
       context.portCalls.push("holderStatus");

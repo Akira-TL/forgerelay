@@ -30,7 +30,7 @@ import {
 } from "../../mcp/activity-audit-test-support.js";
 
 test("discover is refused while the provider setting is off by default", async (t) => {
-  const context = await fixture(t, undefined, () => ({ discover: async () => [] }));
+  const context = await fixture(t, undefined, () => ({ discover: async () => ({ sessions: [] }) }));
   const workspaceId = await openWorkspace(context);
 
   const refused = await discover(context.client, workspaceId, "claude");
@@ -46,7 +46,7 @@ test("read and write levels discover only sessions inside the Workspace", async 
   const context = await fixture(
     t,
     { claude: "read", codex: "write" },
-    () => ({ discover: async () => observations }),
+    () => ({ discover: async () => ({ sessions: observations }) }),
   );
   await mkdir(join(context.project, "src"), { recursive: true });
   await mkdir(join(context.root, "project-sibling"), { recursive: true });
@@ -108,7 +108,7 @@ test("holder and busy state are re-evaluated on every discover and never stored"
   let held = true;
   let status: "busy" | "idle" = "busy";
   const context = await fixture(t, { claude: "read" }, () => ({
-    discover: async () => [observation("session-1", context.project, { held, status })],
+    discover: async () => ({ sessions: [observation("session-1", context.project, { held, status })] }),
   }));
   const workspaceId = await openWorkspace(context);
 
@@ -172,9 +172,9 @@ test("unknown holder state refuses discovery", async (t) => {
 
 test("each discover call is recorded as an Activity audit fact", async (t) => {
   const context = await fixture(t, { claude: "read" }, () => ({
-    discover: async () => [
-      observation("audited-session", context.project, { held: true, status: "busy", name: "Private name" }),
-    ],
+    discover: async () => ({
+      sessions: [observation("audited-session", context.project, { held: true, status: "busy", name: "Private name" })],
+    }),
   }));
   const workspaceId = await openWorkspace(context);
 

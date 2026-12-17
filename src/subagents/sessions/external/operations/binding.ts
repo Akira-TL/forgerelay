@@ -62,10 +62,17 @@ export async function bindExternalProviderSession(
   }
 
   assertNotAlreadyBound(config, provider, providerSessionId, scope.workspaceId);
-  const observed = await gate.withHolderErrors(provider, () =>
+  const discovery = await gate.withHolderErrors(provider, () =>
     capability.discover!({ workspaceRoot: scope.workspaceRoot })
   );
-  const observation = observed.find((entry) => entry.providerSessionId === providerSessionId);
+  const observation = discovery.sessions.find((entry) => entry.providerSessionId === providerSessionId);
+  if (!observation && discovery.incomplete) {
+    throw new CapabilityError(
+      "subagent.external_session_unsupported",
+      `${provider} External Provider Session ${providerSessionId} is not held by another process, and ${provider} `
+        + `sessions that are not held cannot be listed, so it cannot be bound: ${discovery.incomplete.reason}`,
+    );
+  }
   if (!observation || !(await gate.insideWorkspace(observation.cwd, scope.workspaceRoot))) {
     throw new CapabilityError(
       "subagent.external_session_not_found",

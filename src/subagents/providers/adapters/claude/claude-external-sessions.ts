@@ -1,14 +1,15 @@
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
   ExternalProviderSessionHolderUnknownError,
   ExternalProviderSessionNotHeldError,
+  ExternalProviderSessionUnsupportedError,
   type ExternalProviderSessionCapability,
   type ExternalProviderSessionDeliverInput,
   type ExternalProviderSessionDeliveryResult,
   type ExternalProviderSessionDiscoverInput,
+  type ExternalProviderSessionDiscovery,
   type ExternalProviderSessionHolderInput,
   type ExternalProviderSessionHolderState,
   type ExternalProviderSessionObservation,
@@ -38,14 +39,27 @@ export interface ClaudeActiveSession {
   startedAt?: string;
 }
 
+export type ClaudeAgentSdk = Pick<
+  typeof import("@anthropic-ai/claude-agent-sdk"),
+  "listSessions" | "getSessionInfo" | "getSessionMessages"
+>;
+
+export type ClaudeAgentSdkLoader = () => Promise<ClaudeAgentSdk | undefined>;
+
+export const CLAUDE_AGENT_SDK_MISSING_REASON =
+  "the optional package @anthropic-ai/claude-agent-sdk is not installed. ForgeRelay reads Claude session "
+  + "records and lists Claude sessions that no running Claude Code process holds through that package; install "
+  + "@anthropic-ai/claude-agent-sdk where ForgeRelay can resolve it and restart ForgeRelay.";
+
 export class ClaudeExternalProviderSessions implements ExternalProviderSessionCapability {
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly delivery: ClaudeInboxDeliveryOptions = {},
+    private readonly loadSdk: ClaudeAgentSdkLoader = loadClaudeAgentSdk,
   ) {}
 
-  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
+  async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionDiscovery> {
     const active = await this.activeSessions(input.signal);
     const held = new Set(active.map((session) => session.sessionId));
     const observations: ExternalProviderSessionObservation[] = active.map((session) => ({
@@ -55,8 +69,18 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
       ...(session.name ? { name: session.name } : {}),
       ...(session.startedAt ? { startedAt: session.startedAt } : {}),
     }));
+    const sdk = await this.loadSdk();
+    if (!sdk) {
+      return {
+        sessions: observations,
+        incomplete: {
+          reason: "Claude sessions not held by a running Claude Code process cannot be listed: "
+            + CLAUDE_AGENT_SDK_MISSING_REASON,
+        },
+      };
+    }
     const roots = await workspaceRoots(input.workspaceRoot);
-    for (const session of await storedSessions()) {
+    for (const session of await sdk.listSessions()) {
       if (held.has(session.sessionId) || !CLAUDE_SESSION_ID_PATTERN.test(session.sessionId)) continue;
       if (!session.cwd || !roots.some((root) => pathInside(resolve(session.cwd!), root))) continue;
       const startedAt = timestamp(session.createdAt);
@@ -69,7 +93,7 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
         ...(startedAt ? { startedAt } : {}),
       });
     }
-    return observations;
+    return { sessions: observations };
   }
 
   async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {
@@ -99,8 +123,14 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
   }
 
   async readRecord(input: ExternalProviderSessionRecordInput): Promise<ExternalProviderSessionRecord | undefined> {
+    const sdk = await this.loadSdk();
+    if (!sdk) {
+      throw new ExternalProviderSessionUnsupportedError(
+        `Claude session records cannot be read: ${CLAUDE_AGENT_SDK_MISSING_REASON}`,
+      );
+    }
     if (!CLAUDE_SESSION_ID_PATTERN.test(input.providerSessionId)) return undefined;
-    const { getSessionInfo, getSessionMessages } = await import("@anthropic-ai/claude-agent-sdk");
+    const { getSessionInfo, getSessionMessages } = sdk;
     const info = await getSessionInfo(input.providerSessionId);
     if (!info?.cwd) return undefined;
     const messages = await getSessionMessages(input.providerSessionId);
@@ -221,9 +251,21 @@ export function parseClaudeAgentsJson(output: string): ClaudeActiveSession[] {
   });
 }
 
-async function storedSessions(): Promise<SDKSessionInfo[]> {
-  const { listSessions } = await import("@anthropic-ai/claude-agent-sdk");
-  return listSessions();
+export async function loadClaudeAgentSdk(): Promise<ClaudeAgentSdk | undefined> {
+  try {
+    return await import("@anthropic-ai/claude-agent-sdk");
+  } catch (error) {
+    if (isClaudeAgentSdkMissing(error)) return undefined;
+    throw error;
+  }
+}
+
+export function isClaudeAgentSdkMissing(error: unknown): boolean {
+  const record = asRecord(error);
+  const code = directString(record?.code);
+  const message = directString(record?.message);
+  return (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND")
+    && !!message?.includes("'@anthropic-ai/claude-agent-sdk'");
 }
 
 async function workspaceRoots(workspaceRoot: string): Promise<string[]> {

@@ -4,11 +4,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { openDatabase } from "../../../../runtime/state/db/client.js";
 import type { SubagentProvider } from "../../../profiles.js";
-import type {
-  ExternalProviderSessionCapability,
-  ExternalProviderSessionRecord,
-  ExternalProviderSessionRecordEntry,
-  ExternalProviderSessionRecordInput,
+import {
+  ExternalProviderSessionUnsupportedError,
+  type ExternalProviderSessionCapability,
+  type ExternalProviderSessionRecord,
+  type ExternalProviderSessionRecordEntry,
+  type ExternalProviderSessionRecordInput,
 } from "../../../providers/external/external-sessions.js";
 import { activityEventsForTool, readActivityAuditSnapshot } from "../../mcp/activity-audit-test-support.js";
 import type { ExternalProviderSessionPort } from "../external-sessions.js";
@@ -20,6 +21,7 @@ import {
   structured,
   text,
   type ExternalSessionServerFixture,
+  type ToolResult,
 } from "./server-test-fixture.js";
 
 const SECRET = "SECRET-TRANSCRIPT-TEXT";
@@ -40,7 +42,7 @@ function harness(capabilityFor?: (provider: SubagentProvider) => ExternalProvide
     return {
       discover: async () => {
         state.otherCalls.push("discover");
-        return [];
+        return { sessions: [] };
       },
       holderStatus: async () => {
         state.otherCalls.push("holderStatus");
@@ -105,7 +107,9 @@ test("read is refused at off and reported unsupported when the provider cannot r
   assert.match(error.message, /externalProviderSessions\.claude/);
   assert.deepEqual(state.calls, []);
 
-  const noReader = harness((provider) => (provider === "codex" ? { discover: async () => [] } : undefined));
+  const noReader = harness((provider) =>
+    provider === "codex" ? { discover: async () => ({ sessions: [] }) } : undefined
+  );
   const unsupportedContext = await externalSessionServerFixture(t, { codex: "write", claude: "read" }, noReader.port);
   const unsupportedWorkspace = await openFixtureWorkspace(unsupportedContext);
   for (const provider of ["codex", "claude"]) {
@@ -276,4 +280,106 @@ test("each read is an Activity audit fact without the provider record content", 
     },
   });
   assert.match(JSON.stringify(finished), /subagent\.external_session_disabled/);
+});
+
+const REASON = "the optional reader package is not installed";
+const HELD_ID = "11111111-1111-4111-8111-111111111111";
+const UNHELD_ID = "33333333-3333-4333-8333-333333333333";
+
+interface Calls {
+  delivered: string[];
+  stopped: string[];
+  records: string[];
+}
+
+function partialCapability(project: () => string, calls: Calls): ExternalProviderSessionCapability {
+  return {
+    discover: async () => ({
+      sessions: [{ providerSessionId: HELD_ID, cwd: project(), held: true, status: "busy" }],
+      incomplete: { reason: `sessions that are not held cannot be listed: ${REASON}` },
+    }),
+    holderStatus: async ({ providerSessionId }) =>
+      providerSessionId === HELD_ID ? { held: true, status: "busy" } : { held: false, status: "idle" },
+    deliver: async ({ providerSessionId }) => {
+      calls.delivered.push(providerSessionId);
+      return { outcome: "delivered" };
+    },
+    stop: async ({ providerSessionId }) => {
+      calls.stopped.push(providerSessionId);
+      return { outcome: "stopped" };
+    },
+    readRecord: async ({ providerSessionId }) => {
+      calls.records.push(providerSessionId);
+      throw new ExternalProviderSessionUnsupportedError(`session records cannot be read: ${REASON}`);
+    },
+  };
+}
+
+async function partialFixture(t: Parameters<typeof externalSessionServerFixture>[0]) {
+  const calls: Calls = { delivered: [], stopped: [], records: [] };
+  let project = "";
+  const capability = partialCapability(() => project, calls);
+  const context = await externalSessionServerFixture(t, { claude: "write" }, (provider) =>
+    provider === "claude" ? capability : undefined
+  );
+  project = context.project;
+  const workspaceId = await openFixtureWorkspace(context);
+  const run = (args: Record<string, unknown>) =>
+    runSessionOperation(context.client, workspaceId, { provider: "claude", ...args });
+  return { calls, run };
+}
+
+function errorOf(result: ToolResult): { code: string; message: string } {
+  assert.equal(result.isError, true, text(result));
+  return structured(result).error as { code: string; message: string };
+}
+
+test("discover marks an incomplete listing and still returns the held sessions", async (t) => {
+  const { run } = await partialFixture(t);
+  const result = await run({ operation: "discover" });
+  assert.equal(result.isError, undefined, text(result));
+  const discovered = structured(result).result as {
+    sessions: Array<{ providerSessionId: string; held: boolean }>;
+    incomplete?: { reason: string };
+  };
+  assert.deepEqual(discovered.sessions.map((entry) => [entry.providerSessionId, entry.held]), [[HELD_ID, true]]);
+  assert.deepEqual(discovered.incomplete, { reason: `sessions that are not held cannot be listed: ${REASON}` });
+});
+
+test("read reports unsupported with the provider reason instead of not found", async (t) => {
+  const { calls, run } = await partialFixture(t);
+  for (const providerSessionId of [HELD_ID, UNHELD_ID]) {
+    const error = errorOf(await run({ operation: "read", providerSessionId }));
+    assert.equal(error.code, "subagent.external_session_unsupported");
+    assert.ok(error.message.includes(REASON), error.message);
+  }
+  assert.deepEqual(calls.records, [HELD_ID, UNHELD_ID]);
+});
+
+test("bind reports an unlisted session as unsupported and still refuses a held session", async (t) => {
+  const { run } = await partialFixture(t);
+  const unheld = errorOf(await run({ operation: "bind", providerSessionId: UNHELD_ID }));
+  assert.equal(unheld.code, "subagent.external_session_unsupported");
+  assert.ok(unheld.message.includes(REASON), unheld.message);
+  assert.match(unheld.message, /cannot be bound/);
+
+  const held = errorOf(await run({ operation: "bind", providerSessionId: HELD_ID }));
+  assert.equal(held.code, "subagent.external_session_held");
+});
+
+test("deliver and stop_external keep working for held sessions and report unlisted ones as not held", async (t) => {
+  const { calls, run } = await partialFixture(t);
+  const delivered = await run({ operation: "deliver", providerSessionId: HELD_ID, message: "hello" });
+  assert.equal(delivered.isError, undefined, text(delivered));
+  assert.equal((structured(delivered).result as { outcome: string }).outcome, "delivered");
+  const stopped = await run({ operation: "stop_external", providerSessionId: HELD_ID });
+  assert.equal(stopped.isError, undefined, text(stopped));
+  assert.equal((structured(stopped).result as { outcome: string }).outcome, "stopped");
+
+  for (const args of [{ operation: "deliver", message: "hello" }, { operation: "stop_external" }]) {
+    const error = errorOf(await run({ ...args, providerSessionId: UNHELD_ID }));
+    assert.equal(error.code, "subagent.external_session_not_held", args.operation);
+  }
+  assert.deepEqual(calls.delivered, [HELD_ID]);
+  assert.deepEqual(calls.stopped, [HELD_ID]);
 });
