@@ -329,7 +329,7 @@ export function exerciseSubagentHooks(runtimeEnv, debugStateDir, workspaceId, wo
     `  workspaceId: ${JSON.stringify(workspaceId)},`,
     `  workspaceRoot: ${JSON.stringify(workspaceRoot)},`,
     '  profileName: "debug-missing-profile",',
-    '  provider: "codex",',
+    '  provider: "debug-missing-provider",',
     '  activeRun: { id: "run_debug_acceptance", startedAt: new Date().toISOString() },',
     '});',
     'store.close();',
@@ -378,7 +378,7 @@ export function exerciseSubagentHooks(runtimeEnv, debugStateDir, workspaceId, wo
   assert.equal(record.status, "idle");
   assert.equal(record.latestRun?.status, "failed");
   assert.equal(record.delivery?.outcome, "failed");
-  assert.match(record.delivery?.error ?? "", /Subagent profile not found/);
+  assert.match(record.delivery?.error ?? "", /Unknown subagent provider for Session agt_[^:]+: debug-missing-provider/);
   pass("subagent hook path", `${agentId} stopped in deterministic failed Run without calling a provider`);
 }
 
