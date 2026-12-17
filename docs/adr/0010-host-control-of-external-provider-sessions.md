@@ -1,6 +1,6 @@
 # Host 可以控制非 ForgeRelay 创建的 provider 会话
 
-状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，默认开关、消息帧格式与依赖已由用户确认（2026-12-17），概念命名定为 External Provider Session；全部决定已确认，可以进入实现。
+状态：已接受方向；调研已完成（`docs/reference/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，默认开关、消息帧格式与依赖已由用户确认（2026-12-17），概念命名定为 External Provider Session；全部决定已确认，可以进入实现。
 
 ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 coding runtime 会话，例如用户在终端或 Claude 桌面端开着的 Claude Code 会话。控制包括：列出会话及其状态、读取会话内容、向会话发送消息并取得回复、停止会话中正在进行的执行。典型用途是让 Host 代替用户照看、推动或收尾若干已有会话，而不只是委派全新的 Subagent。
 

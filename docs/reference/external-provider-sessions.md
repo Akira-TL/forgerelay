@@ -95,7 +95,7 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 
 - 目标会话的进程 ID 来自 `claude agents --json`；不在列表中时视为未被持有。随后读取 `$CLAUDE_CONFIG_DIR/sessions/<pid>.json`（默认 `~/.claude/sessions/`）中的 `sessionId`、`peerProtocol` 与 `messagingSocketPath`。不读取同目录下的 `.key` 文件，也不读取 `CLAUDE_CODE_MESSAGING_TOKEN`。
 - 以下情形返回 `unsupported` 并给出原因，不写入任何内容：原生 Windows（收件套接字要求认证行，令牌只导出给会话自己的子进程）；列表未给出进程 ID；进程记录缺失、不是 JSON 对象或属于另一个会话；`peerProtocol` 不在已验证版本中（目前只有 `1`）；没有 `messagingSocketPath`；编码后的消息行超过 Claude Code 收件行上限 1,048,576 个字符；套接字无法连接。
-- 写入的内容是一行 `{"type":"user","session_id":"<目标会话 ID>","message":{"role":"user","content":"<文本>"}}` 加换行。不发送认证行、发送方权限类别（`from_mode`）、回复地址（`from`）或消息 ID。该帧格式没有官方文档，依据见 `docs/research/2026-12-external-provider-sessions.md` R2，因此由 `peerProtocol` 门控。
+- 写入的内容是一行 `{"type":"user","session_id":"<目标会话 ID>","message":{"role":"user","content":"<文本>"}}` 加换行。不发送认证行、发送方权限类别（`from_mode`）、回复地址（`from`）或消息 ID。该帧格式没有官方文档，依据见 `docs/reference/research/2026-12-external-provider-sessions.md` R2，因此由 `peerProtocol` 门控。
 - 写入后在连接上等待 250 ms。期间收件端关闭连接（例如要求认证或行超长）时报告 `refused`，原因中附带收件端回传的内容（如有）；否则结束连接并报告 `delivered`。
 - **`delivered` 表示消息已写入会话的收件套接字，不表示会话已经处理它。** 从 Claude Code 2.1.311 可执行文件中的实现看，收件端不在这条连接上回传处理结果，扣留、拒绝、过期等状态只发往发送方自己的回复地址，而 ForgeRelay 没有回复地址。因此 `delivered` 的消息仍可能被会话的入站控制扣留（绕过权限模式下等待用户批准，`dialogExpiry` 后丢弃）、被 `crossSessionInbound: refuse` 拒绝，或因队列已满被丢弃。Claude Code 适配器目前不会报告 `held`。是否已处理需读取会话记录或观察状态回到空闲。
 - 投递后再执行一次 `claude agents --json` 得到 `observed`；此次查询失败时省略 `observed`，不影响投递结果。
