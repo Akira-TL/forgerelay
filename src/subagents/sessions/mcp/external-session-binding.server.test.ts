@@ -222,6 +222,25 @@ test("Sessions created by start are resumed without any holder check", async (t)
   assert.deepEqual(context.holderChecks, []);
 });
 
+test("a provider-made copy is not accepted as the bound session", async (t) => {
+  const context = await fixture(t, { claude: "write" }, async () => "forked-copy-id");
+  context.observations.push(observation(EXTERNAL_ID, context.project, false));
+  const workspaceId = await openWorkspace(context);
+  const sessionId = await bindSession(context, workspaceId);
+
+  const resumed = await session(context, workspaceId, { operation: "resume", sessionId, prompt: "continue" });
+  assert.equal(resumed.isError, undefined, text(resumed));
+  await waitForIdle(context.stateDir, sessionId);
+  const store = new SubagentSessionStore(context.stateDir);
+  try {
+    const record = store.get(sessionId);
+    assert.equal(record?.latestRun?.status, "failed");
+    assert.equal(record?.providerSessionId, EXTERNAL_ID);
+  } finally {
+    store.close();
+  }
+});
+
 test("delete of a bound session removes only the ForgeRelay record", async (t) => {
   const context = await fixture(t, { claude: "write" });
   context.observations.push(observation(EXTERNAL_ID, context.project, false));

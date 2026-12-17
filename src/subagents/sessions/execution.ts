@@ -85,6 +85,7 @@ export async function executeSubagentRun(
       input.signal?.throwIfAborted();
       result = await runSessionProvider(record, input.prompt, providerRunner, input.signal, events?.sink);
       input.signal?.throwIfAborted();
+      assertBoundSessionIdentityKept(record, result);
     } catch (error) {
       if (isCancelled(error, input.signal)) {
         outcome = "cancelled";
@@ -114,7 +115,9 @@ export async function executeSubagentRun(
 
     const finishedAt = new Date().toISOString();
     store.update(record.id, {
-      ...(result?.providerSessionId ? { providerSessionId: result.providerSessionId } : {}),
+      ...(result?.providerSessionId && !record.externalProviderSession
+        ? { providerSessionId: result.providerSessionId }
+        : {}),
       status: "idle",
       activeRun: undefined,
       latestRun: {
@@ -182,6 +185,15 @@ async function runSessionProvider(
     signal,
     ...(onEvent ? { onEvent } : {}),
   });
+}
+
+function assertBoundSessionIdentityKept(session: SubagentSession, result: SubagentRunResult): void {
+  if (!session.externalProviderSession || !result.providerSessionId) return;
+  if (result.providerSessionId === session.providerSessionId) return;
+  throw new Error(
+    `Provider continued bound External Provider Session ${session.providerSessionId} as a different session `
+      + `${result.providerSessionId}; the copy is not accepted as the original session.`,
+  );
 }
 
 function isCancelled(error: unknown, signal: AbortSignal | undefined): boolean {
