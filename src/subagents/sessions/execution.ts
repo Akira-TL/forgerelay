@@ -9,7 +9,9 @@ import type {
   SubagentRunResult,
 } from "../providers/contract.js";
 import { runSubagentProvider } from "../providers/registry.js";
+import type { SubagentRunEventSink } from "../providers/run-events.js";
 import { SubagentDeliveryMailbox, type SubagentRunOutcome } from "./delivery-mailbox.js";
+import { createSubagentRunEventRecorder } from "./run-events.js";
 import {
   createSubagentSessionStore,
   type SubagentSession,
@@ -77,10 +79,11 @@ export async function executeSubagentRun(
     let outcome: "succeeded" | "failed" | "cancelled" = "succeeded";
     let result: SubagentRunResult | undefined;
     let errorMessage: string | undefined;
+    const events = createSubagentRunEventRecorder(config.stateDir, record, input.runId);
     try {
       await hooks.run("SubagentStart", hookInvocation);
       input.signal?.throwIfAborted();
-      result = await runSessionProvider(record, input.prompt, providerRunner, input.signal);
+      result = await runSessionProvider(record, input.prompt, providerRunner, input.signal, events?.sink);
       input.signal?.throwIfAborted();
     } catch (error) {
       if (isCancelled(error, input.signal)) {
@@ -90,6 +93,8 @@ export async function executeSubagentRun(
         outcome = "failed";
         errorMessage = error instanceof Error ? error.message : String(error);
       }
+    } finally {
+      events?.close();
     }
 
     try {
@@ -162,6 +167,7 @@ async function runSessionProvider(
   prompt: string,
   providerRunner: SubagentProviderRunner,
   signal?: AbortSignal,
+  onEvent?: SubagentRunEventSink,
 ): Promise<SubagentRunResult> {
   if (!isSubagentProvider(session.provider)) {
     throw new Error(`Unknown subagent provider for Session ${session.id}: ${session.provider}`);
@@ -174,6 +180,7 @@ async function runSessionProvider(
     model: session.model,
     thinking: session.thinking,
     signal,
+    ...(onEvent ? { onEvent } : {}),
   });
 }
 

@@ -102,6 +102,11 @@ const migrations: Migration[] = [
     name: "file-backed-bash-metadata",
     up: migrateFileBackedBashMetadata,
   },
+  {
+    version: 20,
+    name: "subagent-run-events",
+    up: migrateSubagentRunEvents,
+  },
 ];
 
 export function migrateDatabase(sqlite: Database.Database): void {
@@ -487,6 +492,26 @@ function migrateFileBackedBashMetadata(sqlite: Database.Database): void {
   addColumnIfMissing(sqlite, "bash_output_streams", "error_file", "text");
   addColumnIfMissing(sqlite, "bash_output_streams", "error_offset", "integer");
   addColumnIfMissing(sqlite, "bash_output_streams", "error_length", "integer");
+}
+
+function migrateSubagentRunEvents(sqlite: Database.Database): void {
+  migrateLocalAgentSessions(sqlite);
+  sqlite.exec(`
+    create table if not exists subagent_run_events (
+      session_id text not null,
+      run_id text not null,
+      sequence integer not null,
+      event_json text not null,
+      created_at text not null,
+      primary key (run_id, sequence),
+      foreign key (session_id)
+        references local_agent_sessions(id)
+        on delete cascade
+    );
+
+    create index if not exists subagent_run_events_session_idx
+      on subagent_run_events(session_id, run_id);
+  `);
 }
 
 function tableExists(sqlite: Database.Database, table: string): boolean {
