@@ -207,6 +207,8 @@ export function claudeCommandEnvironment(env: NodeJS.ProcessEnv): NodeJS.Process
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_SSE_PORT",
     "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
   ]) {
     delete next[key];
   }

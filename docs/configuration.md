@@ -962,6 +962,17 @@ on the server. The default commands are `codex`, `claude`, `opencode`, `pi`,
 `cursor-agent`, and `copilot`. Override the first four when needed with
 `CODEX_COMMAND`, `CLAUDE_COMMAND`, `OPENCODE_COMMAND`, or `PI_COMMAND`.
 
+Claude Code processes that ForgeRelay starts use the user's own Claude Code
+configuration (for example the `env` block of `~/.claude/settings.json`, which is
+how a local gateway such as ccLoad is selected). When ForgeRelay itself runs inside
+a Claude Code session, it removes the parent session's variables before starting
+`claude`: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT`,
+`CLAUDE_AGENT_SDK_VERSION`, and the host-managed authentication markers
+`CLAUDE_CODE_HOST_AUTH_ENV_VAR` and `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`. The
+latter two describe credentials the desktop host injects into its own session;
+inherited by a child `claude`, they make it ignore its configured credentials and
+report that it is not logged in.
+
 ### External Provider Sessions
 
 External Provider Sessions are provider-persisted sessions that ForgeRelay did

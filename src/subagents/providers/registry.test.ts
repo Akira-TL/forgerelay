@@ -241,6 +241,9 @@ assert.throws(
     CLAUDE_CODE_ENTRYPOINT: "cli",
     CLAUDE_CODE_SSE_PORT: "1234",
     CLAUDE_AGENT_SDK_VERSION: "test",
+    CLAUDE_CODE_HOST_AUTH_ENV_VAR: "HOST_AUTH_TOKEN",
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    ANTHROPIC_BASE_URL: "http://127.0.0.1:18080",
     PATH: "/usr/bin",
   });
 
@@ -248,6 +251,9 @@ assert.throws(
   assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined);
   assert.equal(env.CLAUDE_CODE_SSE_PORT, undefined);
   assert.equal(env.CLAUDE_AGENT_SDK_VERSION, undefined);
+  assert.equal(env.CLAUDE_CODE_HOST_AUTH_ENV_VAR, undefined);
+  assert.equal(env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST, undefined);
+  assert.equal(env.ANTHROPIC_BASE_URL, "http://127.0.0.1:18080");
   assert.equal(env.PATH, "/usr/bin");
 }
 
