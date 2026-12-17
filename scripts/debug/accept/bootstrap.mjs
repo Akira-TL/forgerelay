@@ -149,12 +149,16 @@ export async function runBootstrapAcceptance({ server, packageJson, ownerToken, 
   }).message.result.resourceTemplates;
   assert.deepEqual(resourceTemplates, []);
 
-  const readTemplate = (id, uri) => mcpRequest(oauth.accessToken, sessionId, {
-    jsonrpc: "2.0",
-    id,
-    method: "resources/read",
-    params: { uri },
-  }).message.result.contents[0];
+  const readTemplate = (id, uri) => {
+    const { message } = mcpRequest(oauth.accessToken, sessionId, {
+      jsonrpc: "2.0",
+      id,
+      method: "resources/read",
+      params: { uri },
+    });
+    assert.ok(message.result, `resources/read ${uri} failed: ${JSON.stringify(message.error)}`);
+    return message.result.contents[0];
+  };
 
   const activityTemplate = readTemplate(24, activityTemplateUri);
   assert.equal(activityTemplate.uri, activityTemplateUri);
