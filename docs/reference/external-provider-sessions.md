@@ -11,6 +11,7 @@
 | `src/subagents/providers/adapters/claude/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
 | `src/subagents/providers/adapters/opencode/opencode-external-sessions.ts` | OpenCode 的会话列表读取与 Workspace 归属筛选；持有状态无法判定时拒绝。 |
 | `src/subagents/providers/adapters/codex/codex-external-sessions.ts` | Codex 的发现、持有状态判定与 `codex queue` 投递。 |
+| `src/subagents/providers/adapters/codex/codex-writer-lock.ts` | Codex 线程写锁的只读预检：解析 `CODEX_HOME` 与锁文件路径，读取 `/proc/locks` 比对 inode，以及 Codex 版本前提。 |
 | `src/subagents/providers/adapters/codex/codex-app-server.ts` | 经 `codex app-server proxy` 连接本机 Codex app-server 守护进程的最小 JSON-RPC 客户端（WebSocket 帧编解码）。 |
 | `src/subagents/sessions/external/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
@@ -33,6 +34,8 @@
 - `readRecord`：按提供方会话 ID 读取会话记录，返回工作目录、标题、创建与更新时间、记录条目总数，以及最近的至多 `maxEntries` 条条目；会话不存在时返回 `undefined`。条目沿用 Subagent Run 事件的形状（`message`、`tool_call`、`tool_result`、`error`），另带可选的时间 `at`；
 - `deliver`：向被持有的会话投递一条消息，返回 `delivered`、`held`、`refused` 或 `unsupported`，可附提供方原因与投递后观察到的持有状态；
 - `stop`：停止一个被持有的会话，返回 `stopped` 或 `unsupported`，可附提供方原因与停止后观察到的持有状态。提供方对该会话没有公开停止接口时返回 `unsupported`，不抛错；停止命令本身失败时抛出原始错误。停止不得删除提供方的会话或会话记录。
+
+`SubagentProviderAdapter.run` 续接一个提供方会话时，若提供方以原子方式拒绝了这次续接、理由是该会话已有别的写入者，适配器抛出与提供方无关的 `SubagentProviderSessionHeldError`（`src/subagents/providers/contract.ts`）。适配器只在能可靠识别提供方的冲突输出时这样做，其他失败照常抛出原始错误。
 
 核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`。
 
@@ -83,6 +86,7 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 
 - `resume`：只在 Session 由绑定产生且没有 active Run 时复查。复查要求访问级别仍为 `write`、适配器提供 `holderStatus`，再向适配器取得当前持有状态；被持有返回 `subagent.external_session_held`，无法判定返回 `subagent.external_session_holder_unknown`，两者都不创建 Run、不改动 Session。有 active Run 时照旧返回 `subagent.busy`，不做持有判定，因为此时持有者可能正是 ForgeRelay 自己的执行。`start` 产生的 Session 不做复查。
 - 执行：沿用普通 Subagent Run 的执行路径，提供方续接参数与权限由 ForgeRelay 的适配器与 profile 决定。提供方返回的会话 ID 与外部 ID 不同时，视为提供方派生了副本：该 Run 记为 `failed`，Session 的 `providerSessionId` 保持外部 ID 不变。
+- 执行时被持有：续接前的复查只是时点快照，复查之后、执行之前其他进程仍可能续接该会话。提供方在执行时以写入冲突拒绝续接（适配器抛出 `SubagentProviderSessionHeldError`）时，该 Run 记为 `failed`，但与普通失败可区分：交付与完成记录带 `errorCode: "subagent.external_session_held"`，错误信息以 `subagent.external_session_held: ` 开头，`subagent_result` Activity 的结果中也带同一 `errorCode`。ForgeRelay 不重试、不派生副本，Session 的 `providerSessionId` 不变，对方释放后可以再次 `resume`。只对由绑定产生的 Session 这样标记；`start` 产生的 Session 遇到同样的冲突时按普通失败报告，错误信息仍保留提供方的冲突说明。
 - `status`、`list`、`stop`：与普通 Session 相同；`stop` 只取消 ForgeRelay 自己的 active Run。
 - `delete`：只删除 ForgeRelay 的 Session 记录与未领取的交付，不调用适配器，不触碰提供方的会话与记录；删除后可以再次绑定。
 
@@ -182,21 +186,55 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 
 ### 持有状态的来源
 
-- Codex 没有非交互的活动会话列表命令：`codex agents` 是交互界面，官方命令文档也没有给出列表命令。持有状态因此取自本机 Codex app-server 守护进程：适配器启动 `codex app-server proxy`（命令可用 `CODEX_COMMAND` 覆盖），它把标准输入输出转接到守护进程的控制套接字。适配器不自己定位套接字，`CODEX_HOME` 由 Codex 自己读取，适配器只把环境变量原样传给子进程。
+- Codex 没有非交互的活动会话列表命令：`codex agents` 是交互界面，官方命令文档也没有给出列表命令。持有状态因此取自本机 Codex app-server 守护进程：适配器启动 `codex app-server proxy`（命令可用 `CODEX_COMMAND` 覆盖），它把标准输入输出转接到守护进程的控制套接字。适配器不自己定位套接字，环境变量原样传给子进程，由 Codex 自己读取 `CODEX_HOME`；只有写锁预检会由适配器自己解析 `CODEX_HOME`（见下文）。
 - 控制套接字使用 WebSocket。适配器在 `codex-app-server.ts` 中完成握手（校验 `Sec-WebSocket-Accept`）和帧编解码（客户端帧加掩码，处理分片、ping 与关闭帧），不新增依赖。连接后先发 `initialize` 与 `initialized`，再调用协议中的稳定方法（生成 schema 时不加 `--experimental` 也存在）：
   - `thread/loaded/list`：守护进程内存中已加载的线程 ID；
   - `thread/list`：带 `useStateDbOnly: true`、`limit: 100`、`sourceKinds: ["cli", "vscode", "exec", "appServer"]` 分页读取，最多 100 页；
   - `thread/read`（`includeTurns: false`）：单个线程的运行状态。
 - 判定规则：线程在 `thread/loaded/list` 中，或其 `status.type` 不是 `notLoaded`，即视为被持有。`active` 对应 `busy`，有 `activeFlags`（如 `waitingOnApproval`）时 `providerStatus` 为 `active:<flags>`；`idle` 对应 `idle`；`systemError` 等其他值为 `unknown`，原值放在 `providerStatus`。已加载但 `thread/read` 失败时报告被持有、状态 `unknown`。
 - 守护进程未运行时 `codex app-server proxy` 以非零码退出（“failed to connect to socket”），握手失败、超时（连续 15 秒无数据）或返回格式不符时同样处理：适配器抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`。适配器不启动守护进程。
-- **未覆盖的持有者，因此绑定被拒绝。** 守护进程只知道自己加载的线程。以 `--no-daemon` 打开的 TUI、自带 app-server 的编辑器扩展（本机观察到 VS Code 扩展运行独立的 `codex` 进程）、独立运行的 `codex exec` 持有的线程，在守护进程看来都是 `notLoaded`。按 ADR-0010“无法确认就拒绝”，适配器不把 `notLoaded` 当作未被持有：发现结果中这类线程为 `held: false`、`status: unknown`、`providerStatus: notLoaded`；供绑定与已绑定 Session 续接复查使用的 `holderStatus` 对它们抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`。因此本期 Codex 线程只能接收投递，不能绑定。Codex 可执行文件中有线程写锁（`$CODEX_HOME/thread-writer-locks/<id>.lock`，错误文本 “failed to acquire thread writer lock”），若经实验证实第二个写入者会被 Codex 拒绝，可据此放开绑定。投递只判定守护进程视图：未加载即 `subagent.external_session_not_held`。
+- **守护进程之外的持有者。** 守护进程只知道自己加载的线程。以 `--no-daemon` 打开的 TUI、自带 app-server 的编辑器扩展（本机观察到 VS Code 扩展运行独立的 `codex` 进程）、独立运行的 `codex exec` 持有的线程，在守护进程看来都是 `notLoaded`。对这类线程，适配器改用 Codex 自己的线程写锁判定，见下文“绑定：写锁预检与执行时仲裁”。投递只判定守护进程视图：未加载即 `subagent.external_session_not_held`。
+
+### 绑定：写锁预检与执行时仲裁
+
+依据：`docs/reference/research/2026-12-provider-session-holder-detection.md`（源码调研与 2026-12-17 在临时 `CODEX_HOME` 中的实验）与 ADR-0010 第一条边界的 2026-12-17 补充。
+
+**Codex 的线程写锁。** Codex 在新建或续接线程时，对 `$CODEX_HOME/thread-writer-locks/<线程 ID>.lock` 加非阻塞排他 `flock`（Windows 为 `LockFileEx`），线程在某个进程中处于已加载状态的整个期间都持有它；加锁失败立即拒绝，不等待。TUI（无论是否使用守护进程）、`codex exec`、守护进程和编辑器扩展自带的 app-server 都经过同一个本地线程存储，因此同一 `CODEX_HOME` 下任一时刻只有一个写入者。按 ADR-0010 的补充，这把锁是“一次只有一个执行者”的最终确认。
+
+**预检（`holderStatus` 与发现结果）。**
+
+1. 守护进程已加载该线程：被持有，忙闲状态取自守护进程（与之前相同）。
+2. 守护进程未加载：先执行 `codex --version`（命令可用 `CODEX_COMMAND` 覆盖），版本低于 0.147.0 或无法解析时为“无法判定”（见下文版本前提）。
+3. 只在 Linux（包括 WSL）上读写锁：锁文件路径为 `$CODEX_HOME/thread-writer-locks/<线程 ID>.lock`，`CODEX_HOME` 取 ForgeRelay 进程环境中的值（为空时按 Codex 的默认值 `~/.codex`）。读锁文件的 inode，再只读地读取 `/proc/locks`，然后再读一次 inode。适配器不打开锁文件、不加锁，不影响 Codex。
+   - 锁文件不存在：未被持有（Codex 只删除无人持有的锁文件）；此时不读 `/proc/locks`。
+   - `/proc/locks` 中有一条记录的 inode 与锁文件相同：被持有，`status: unknown`，`providerStatus: writerLocked`。只比较 inode，不比较设备号：stat 与 `/proc/locks` 报告的设备号在 btrfs 子卷、overlayfs 等文件系统上可能不同，同 inode 号的无关文件只会造成误判为被持有，这个方向是安全的。
+   - 没有匹配记录：未被持有，`status: idle`，`providerStatus: notLoaded`。
+   - 无法判定：非 Linux 平台、`/proc/locks` 读取失败、`CODEX_HOME` 不是绝对路径、线程 ID 不能构成文件名、两次读到的 inode 不同（锁文件在检查期间被删除重建）。`holderStatus` 抛出 `ExternalProviderSessionHolderUnknownError`，核心返回 `subagent.external_session_holder_unknown`；发现结果中这类线程仍为 `held: false`、`status: unknown`、`providerStatus: notLoaded`。
+4. 守护进程本身无法连接时，与之前一样整个操作为 `subagent.external_session_holder_unknown`，不退回到只看写锁。
+
+**`/proc/locks` 的“无记录”不是证明。** 实验确认：加锁进程已退出、锁随继承的文件描述符留在子进程中，或持锁进程位于 ForgeRelay 看不到的 PID 命名空间时，Linux 不在 `/proc/locks` 中列出这条锁。Codex 在自己的进程中持锁，正常情况下记录可见；其余情况由执行时仲裁兜底。
+
+**执行时仲裁。** 已绑定 Session 的每次执行仍是 `codex exec … resume <线程 ID>`。另一个写入者持有该线程时，Codex 0.177.3 的行为（实验确认）：
+
+- 退出码 1，约 1 秒内退出，标准输出为空（没有 `thread.started` 等 JSON 事件）；
+- 标准错误以 `Error: thread/resume: thread/resume failed: thread <线程 ID> already has an active writer (code -32600)` 结尾，之前还有两行 `thread-store conflict: thread <线程 ID> already has an active writer` 日志；
+- 冲突发生在任何模型调用之前，线程历史不被写入。
+
+适配器在命令以非零码退出、且标准错误中有一行包含 `thread <本次续接的线程 ID> already has an active writer` 时，抛出 `SubagentProviderSessionHeldError`，错误信息附上 Codex 的那一行原文；核心把这次 Run 报告为 `subagent.external_session_held`（见“已绑定 Session 的生命周期”）。只匹配本次续接的线程 ID，其他失败照常报告。错误文本不是 Codex 的公开契约，Codex 改变措辞时这次执行会退化为普通失败，但并发写入仍由 Codex 的锁阻止。
+
+**绑定不等于整个绑定期独占。** ForgeRelay 只在执行 `codex exec resume` 的期间持有写锁。两次执行之间锁被释放，用户可以在 TUI 或编辑器中续接这个已绑定的线程；此时 ForgeRelay 的下一次 `resume` 会在复查时被拒绝（`subagent.external_session_held`），或在执行时被 Codex 拒绝并如实报告。任一时刻只有一个写入者，但绑定不阻止别人在两次执行之间使用该线程。
+
+**版本前提。** 写锁覆盖全部线程历史始于 Codex 0.147.0（`openai/codex` #36389）。更早的版本不一定为每个线程加锁，锁文件不存在会被误读为“未被持有”，执行时也没有仲裁。因此本机 Codex 低于 0.147.0、或 `codex --version` 无法执行或解析时，写锁预检一律为“无法判定”：守护进程未加载的线程不能绑定，已绑定 Session 的 `resume` 在复查时返回 `subagent.external_session_holder_unknown`。升级 Codex 后无需其他操作。
+
+**不覆盖的范围。** 使用其他 `CODEX_HOME` 的 Codex 进程在另一个锁命名空间中，预检与仲裁都看不到它，它也看不到 ForgeRelay 的执行；`CODEX_COMMAND` 指向的包装脚本若另设 `CODEX_HOME`，预检看的路径与 Codex 实际使用的路径不同。macOS 与原生 Windows 上没有只读预检手段，守护进程未加载的线程保持“无法判定”。网络文件系统上的 `flock` 行为未调研。
 
 ### 发现
 
 - 只列出 `cli`、`vscode`、`exec`、`appServer` 来源的线程；子 Agent 派生的线程（`subAgent*`）与 `ephemeral` 线程不列出。归档线程不在 `thread/list` 默认结果中。
 - 不加 `useStateDbOnly` 时本机每页需要约 16 秒（扫描 rollout 文件），加上后约 0.3 秒，因此只读 Codex 的索引元数据。尚未进入索引的旧会话（参见 `codex migrate-rollouts`）不会被发现。
 - 工作目录取线程的 `cwd`，适配器先按 Workspace 根目录的原路径与真实路径做包含判断，核心层再做真实路径判断。名称取 `name`，`startedAt` 取 `createdAt`（秒）。
-- 提供方会话 ID 是线程 ID（`id`），与 `codex exec --json` 的 `thread.started.thread_id` 和 `codex exec resume <id>` 使用的 ID 相同，因此绑定后的续接沿用现有 `codex exec resume` 路径，不需要改动。
+- 提供方会话 ID 是线程 ID（`id`），与 `codex exec --json` 的 `thread.started.thread_id` 和 `codex exec resume <id>` 使用的 ID 相同，因此绑定后的续接沿用现有 `codex exec resume` 路径。
+- 守护进程未加载的线程按写锁预检给出 `held` 与 `status`（见上一节）；整次发现只读一次 `/proc/locks`、只执行一次 `codex --version`。
 
 ### 投递
 
@@ -219,4 +257,4 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 ### 尚未验证
 
 - 对守护进程已加载的真实线程执行 `codex queue` 后，空闲线程是否立即开始处理队列消息。
-- 第二个写入者是否确实被 Codex 线程写锁拒绝（见上文“未覆盖的持有者”）。
+- VS Code 扩展是否与终端使用同一个 `CODEX_HOME`；若不同，它持有的线程不在预检与仲裁的范围内。

@@ -152,7 +152,7 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 
 - `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（当前 Claude Code、Codex 与 OpenCode 提供发现；Cursor、Copilot 不支持）；不要把它当作“没有会话”。
 - `subagent.external_session_disabled`：该 provider 的设置为 `off`。告知用户需要在 ForgeRelay 用户配置中开启，不要自行修改配置。
-- `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。OpenCode 不公开会话正被哪个进程打开，因此当前 Workspace 内只要有 OpenCode 会话，`discover` 与 `bind` 都返回这个错误；没有会话时 `discover` 返回空列表。
+- `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。Codex 守护进程未运行时也返回这个错误。OpenCode 不公开会话正被哪个进程打开，因此当前 Workspace 内只要有 OpenCode 会话，`discover` 与 `bind` 都返回这个错误；没有会话时 `discover` 返回空列表。
 
 被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume`、`codex exec resume` 或 `codex queue --resume` 等续接命令，这会让两个进程同时写同一会话历史。
 
@@ -263,6 +263,12 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 `bind` 只创建 Subagent Session，不启动 Subagent Run，也不注入 profile body。返回的 `session` 处于 `idle`，带有 `externalProviderSessionId`；之后用普通的 `resume`、`status`、`stop`、`delete`、`list` 操作它。绑定时确定的 provider/profile/model/thinking 在整个 Session 生命周期中保持不变，每次执行都使用 ForgeRelay profile 的权限，不继承外部会话原来的权限模式。
 
 对已绑定 Session 的 `resume`：ForgeRelay 在启动前重新判定持有状态。会话已被其他进程打开时返回 `subagent.external_session_held`，不启动任何执行；这与 `subagent.busy`（ForgeRelay 自己的 Run 仍在执行）是两种情况。之后可在对方释放后再次 `resume`。`start` 创建的 Session 不做这项判定。
+
+判定之后、执行之前，其他进程仍可能打开该会话。provider 在执行时拒绝第二个写入者（当前为 Codex 的线程写锁）时，这次 Run 以 `failed` 交付，但错误以 `subagent.external_session_held:` 开头：会话在执行时被其他进程持有，什么都没有执行，ForgeRelay 不重试、不派生副本。不要把它当作模型或任务失败，也不要改用 `bash` 续接；告知用户，等对方释放后再 `resume`。
+
+绑定不等于独占：ForgeRelay 只在自己的 Run 执行期间占用会话，两次 Run 之间用户仍可以在原来的客户端里继续使用它。
+
+Codex 线程：守护进程未加载的线程，ForgeRelay 在 Linux（包括 WSL）上按 Codex 0.147.0 及以后的线程写锁判定持有状态，未被持有即可绑定；在 macOS、Windows、更早的 Codex 版本上，或无法读取写锁状态时，返回 `subagent.external_session_holder_unknown`。
 
 `delete` 已绑定的 Session 只删除 ForgeRelay 的记录，provider 自己的会话与记录保持不变，之后可以重新 `bind`。
 

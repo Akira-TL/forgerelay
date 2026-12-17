@@ -1010,9 +1010,19 @@ reached through `codex app-server proxy` (honouring `CODEX_COMMAND`; Codex itsel
 resolves `CODEX_HOME`). A thread is held when the daemon has it loaded. When the
 daemon is not running, Codex operations are refused with
 `subagent.external_session_holder_unknown`; ForgeRelay does not start the daemon.
-Threads opened by a Codex process that does not use the daemon (for example
-`--no-daemon`, an editor extension with its own app server, or a standalone
-`codex exec`) are not visible as held. Codex delivery (`write` level) runs
+For threads the daemon has not loaded (for example threads opened with
+`--no-daemon`, by an editor extension with its own app server, or by a standalone
+`codex exec`), ForgeRelay checks Codex's own thread writer lock: on Linux and WSL
+with Codex 0.147.0 or later it reads `/proc/locks` (read-only, without taking the
+lock) for `$CODEX_HOME/thread-writer-locks/<id>.lock`, where `CODEX_HOME`
+defaults to `~/.codex`. A held lock means the thread is held; no lock record means
+it can be bound. On other platforms, older Codex versions, or when `/proc/locks`
+cannot be read, the holder state stays undeterminable and `bind` is refused. A
+bound thread is still arbitrated by Codex at execution time: if another process
+resumed it in the meantime, Codex refuses `codex exec resume` before any model
+call and the Run fails with `subagent.external_session_held`. ForgeRelay holds
+the lock only while a Run executes, so binding does not stop other Codex clients
+from using the thread between Runs. Codex delivery (`write` level) runs
 `codex queue --thread=<id> --message=<text>` only for threads the daemon holds
 and never passes `--resume`. A `delivered` outcome means Codex accepted the
 message into the thread's queue; failures are reported as `refused` or
