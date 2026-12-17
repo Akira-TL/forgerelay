@@ -100,3 +100,17 @@ export function lockedInodes(table: string): Set<bigint> {
   }
   return inodes;
 }
+
+export const CODEX_WRITER_LOCK_MIN_VERSION = "0.147.0";
+
+export function codexWriterLockVersionGap(versionOutput: string): string | undefined {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput);
+  if (!match) return `the Codex CLI version could not be read from "${versionOutput.trim().slice(0, 200)}".`;
+  const found = match.slice(1, 4).map(Number);
+  const minimum = CODEX_WRITER_LOCK_MIN_VERSION.split(".").map(Number);
+  const order = found.map((part, index) => part - minimum[index]!).find((difference) => difference !== 0) ?? 0;
+  return order < 0
+    ? `Codex ${match[0]} predates ${CODEX_WRITER_LOCK_MIN_VERSION}, `
+      + "the first version that takes a writer lock for every thread."
+    : undefined;
+}

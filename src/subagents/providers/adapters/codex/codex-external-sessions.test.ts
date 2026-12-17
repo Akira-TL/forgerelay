@@ -15,6 +15,7 @@ import {
 } from "./codex-external-sessions.js";
 import { CodexSubagentAdapter } from "./codex.js";
 import {
+  codexWriterLockVersionGap,
   lockedInodes,
   systemCodexWriterLockInspector,
   type CodexWriterLockInspector,
@@ -348,4 +349,34 @@ test("the lock table parser reads the inode of every lock record", () => {
     ].join("\n"))],
     [68443973n, 1024n, 9n],
   );
+});
+
+test("the writer lock precheck requires a Codex CLI that locks every thread", async () => {
+  await fake.setState({ threads: threads(), loaded: [] });
+  const inode = await writerLockFile(STORED);
+  useLockTable("linux", "");
+  const versions = ["codex-cli 0.146.2\n", "not a version\n"];
+  for (const version of versions) {
+    const old = new CodexExternalProviderSessions(
+      async (request) => {
+        assert.deepEqual(request.args, ["--version"]);
+        return { stdout: version, stderr: "", exitCode: 0 };
+      },
+      fake.env,
+      undefined,
+      writerLocks,
+    );
+    await assert.rejects(
+      old.holderStatus({ providerSessionId: STORED }),
+      (error: unknown) => error instanceof ExternalProviderSessionHolderUnknownError
+        && /0\.146\.2 predates 0\.147\.0|could not be read/.test(error.message),
+    );
+  }
+  assert.equal(lockTable.reads, 0);
+  assert.equal(codexWriterLockVersionGap("codex-cli 0.147.0"), undefined);
+  assert.equal(codexWriterLockVersionGap("codex-cli 1.0.0"), undefined);
+  assert.match(codexWriterLockVersionGap("codex-cli 0.99.9") ?? "", /predates/);
+  useLockTable("linux", `1: FLOCK  ADVISORY  WRITE 4242 08:30:${inode} 0 EOF\n`);
+  assert.equal((await sessions.holderStatus({ providerSessionId: STORED })).held, true);
+  useLockTable("darwin", "");
 });

@@ -23,6 +23,7 @@ import {
 } from "./codex-app-server.js";
 import { codexCommandEnvironment } from "./codex.js";
 import {
+  codexWriterLockVersionGap,
   inspectCodexWriterLocks,
   systemCodexWriterLockInspector,
   type CodexWriterLockInspector,
@@ -67,7 +68,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     }));
     const inside = threads.filter((thread) => roots.some((root) => pathInside(resolve(thread.cwd), root)));
     const unloaded = inside.filter((thread) => thread.status.type === "notLoaded" && !loaded.has(thread.id));
-    const locks = await inspectCodexWriterLocks(this.env, unloaded.map((thread) => thread.id), this.writerLocks);
+    const locks = await this.inspectWriterLocks(unloaded.map((thread) => thread.id), input.signal);
     return inside.map((thread): ExternalProviderSessionObservation => {
       const lock = locks.get(thread.id);
       return {
@@ -83,7 +84,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
   async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {
     const state = await this.daemonHolderStatus(input);
     if (state.held) return state;
-    const locks = await inspectCodexWriterLocks(this.env, [input.providerSessionId], this.writerLocks);
+    const locks = await this.inspectWriterLocks([input.providerSessionId], input.signal);
     const lock = locks.get(input.providerSessionId)!;
     if (lock.state !== "unknown") return writerLockHolderState(lock);
     throw new ExternalProviderSessionHolderUnknownError(
@@ -133,6 +134,32 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     } catch (error) {
       if (input.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       return codexQueueFailure(error);
+    }
+  }
+
+  private async inspectWriterLocks(
+    threadIds: string[],
+    signal: AbortSignal | undefined,
+  ): Promise<Map<string, CodexWriterLockObservation>> {
+    if (!threadIds.length) return new Map();
+    const gap = await this.writerLockVersionGap(signal);
+    if (gap) return new Map(threadIds.map((id) => [id, { state: "unknown", reason: gap }]));
+    return inspectCodexWriterLocks(this.env, threadIds, this.writerLocks);
+  }
+
+  private async writerLockVersionGap(signal: AbortSignal | undefined): Promise<string | undefined> {
+    try {
+      const { stdout } = await this.runner({
+        command: this.command(),
+        args: ["--version"],
+        env: codexCommandEnvironment(this.env),
+        signal,
+        label: "Codex",
+      });
+      return codexWriterLockVersionGap(stdout);
+    } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+      return `the Codex CLI version could not be read: ${errorMessage(error)}`;
     }
   }
 
