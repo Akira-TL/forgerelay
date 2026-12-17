@@ -107,6 +107,11 @@ const migrations: Migration[] = [
     name: "subagent-run-events",
     up: migrateSubagentRunEvents,
   },
+  {
+    version: 21,
+    name: "subagent-session-external-provider-binding",
+    up: migrateSubagentSessionExternalProviderBinding,
+  },
 ];
 
 export function migrateDatabase(sqlite: Database.Database): void {
@@ -512,6 +517,11 @@ function migrateSubagentRunEvents(sqlite: Database.Database): void {
     create index if not exists subagent_run_events_session_idx
       on subagent_run_events(session_id, run_id);
   `);
+}
+
+function migrateSubagentSessionExternalProviderBinding(sqlite: Database.Database): void {
+  migrateSubagentRunOwnership(sqlite);
+  addColumnIfMissing(sqlite, "local_agent_sessions", "external_provider_session", "integer not null default 0");
 }
 
 function tableExists(sqlite: Database.Database, table: string): boolean {

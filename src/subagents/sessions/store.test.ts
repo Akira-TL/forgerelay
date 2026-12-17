@@ -88,6 +88,26 @@ try {
     store.list({ workspaceId: "ws_1" }).map((agent) => agent.id).sort(),
     [created.id, createdFromOtherStore.id].sort(),
   );
+  assert.equal(store.get(created.id)?.externalProviderSession, undefined);
+  assert.equal(store.findByProviderSessionId("codex", "thread_123")?.id, created.id);
+  assert.equal(store.findByProviderSessionId("claude", "thread_123"), undefined);
+
+  const bound = store.create({
+    workspaceId: "ws_1",
+    workspaceRoot: join(root, "project"),
+    profileName: "claude",
+    provider: "claude",
+    externalProviderSessionId: "external-claude-session",
+  });
+  assert.equal(bound.status, "idle");
+  assert.equal(bound.providerSessionId, "external-claude-session");
+  assert.equal(bound.externalProviderSession, true);
+  const reread = otherStore.findByProviderSessionId("claude", "external-claude-session");
+  assert.equal(reread?.id, bound.id);
+  assert.equal(reread?.externalProviderSession, true);
+  const afterUpdate = store.update(bound.id, { status: "idle", latestRun: undefined });
+  assert.equal(afterUpdate.externalProviderSession, true);
+  assert.equal(otherStore.get(bound.id)?.externalProviderSession, true);
 } finally {
   for (const store of stores) {
     store.close();

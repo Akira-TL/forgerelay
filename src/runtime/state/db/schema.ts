@@ -236,6 +236,7 @@ export const localAgentSessions = sqliteTable(
     latestResponse: text("latest_response"),
     error: text("error"),
     hookReportsJson: text("hook_reports_json"),
+    externalProviderSession: integer("external_provider_session").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

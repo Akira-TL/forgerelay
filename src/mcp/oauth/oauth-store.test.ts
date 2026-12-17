@@ -64,6 +64,8 @@ async function testDatabaseConfiguration(stateDir: string): Promise<void> {
       { version: 17, name: "workspace-context-components" },
       { version: 18, name: "file-backed-activity-audit" },
       { version: 19, name: "file-backed-bash-metadata" },
+      { version: 20, name: "subagent-run-events" },
+      { version: 21, name: "subagent-session-external-provider-binding" },
     ]);
   } finally {
     database.close();

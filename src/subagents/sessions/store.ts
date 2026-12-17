@@ -25,6 +25,7 @@ export interface SubagentSession {
   model?: string;
   thinking?: string;
   providerSessionId?: string;
+  externalProviderSession?: true;
   status: SubagentSessionStatus;
   activeRun?: SubagentRunSummary;
   latestRun?: SubagentRunSummary;
@@ -39,6 +40,7 @@ export interface CreateSubagentSessionInput {
   provider: string;
   model?: string;
   thinking?: string;
+  externalProviderSessionId?: string;
   activeRun?: {
     id: string;
     activityId?: string;
@@ -71,6 +73,7 @@ interface SubagentSessionRow {
   latest_run_id: string | null;
   latest_run_outcome: string | null;
   latest_run_finished_at: string | null;
+  external_provider_session: number;
   created_at: string;
   updated_at: string;
 }
@@ -119,6 +122,9 @@ export class SubagentSessionStore {
       provider: input.provider,
       model: input.model,
       thinking: input.thinking,
+      ...(input.externalProviderSessionId
+        ? { providerSessionId: input.externalProviderSessionId, externalProviderSession: true as const }
+        : {}),
       status: input.activeRun ? "running" : "idle",
       ...(input.activeRun
         ? {
@@ -159,9 +165,10 @@ export class SubagentSessionStore {
           latest_response,
           error,
           hook_reports_json,
+          external_provider_session,
           created_at,
           updated_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?)`,
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -171,7 +178,7 @@ export class SubagentSessionStore {
         record.provider,
         record.model ?? null,
         record.thinking ?? null,
-        null,
+        record.providerSessionId ?? null,
         record.status,
         record.activeRun?.id ?? null,
         record.activeRun?.activityId ?? null,
@@ -181,6 +188,7 @@ export class SubagentSessionStore {
         null,
         null,
         null,
+        record.externalProviderSession ? 1 : 0,
         record.createdAt,
         record.updatedAt,
       );
@@ -207,6 +215,17 @@ export class SubagentSessionStore {
       .all(`${escapeLike(idOrPrefix)}%`, `${escapeLike(idOrPrefix)}%`) as SubagentSessionRow[];
 
     return matches.length === 1 ? rowToSubagentSession(matches[0]!) : undefined;
+  }
+
+  findByProviderSessionId(provider: string, providerSessionId: string): SubagentSession | undefined {
+    const row = this.database.sqlite
+      .prepare(
+        `select * from local_agent_sessions
+         where provider = ? and provider_session_id = ?
+         limit 1`,
+      )
+      .get(provider, providerSessionId) as SubagentSessionRow | undefined;
+    return row ? rowToSubagentSession(row) : undefined;
   }
 
   getInScope(idOrPrefix: string, scope: SubagentSessionScope): SubagentSession | undefined {
@@ -339,6 +358,7 @@ function rowToSubagentSession(row: SubagentSessionRow): SubagentSession {
     model: row.model ?? undefined,
     thinking: row.thinking ?? undefined,
     providerSessionId: row.provider_session_id ?? undefined,
+    ...(row.external_provider_session ? { externalProviderSession: true as const } : {}),
     status: activeRun || row.status === "starting" || row.status === "running" ? "running" : "idle",
     ...(activeRun ? { activeRun } : {}),
     ...(latestRun ? { latestRun } : {}),
