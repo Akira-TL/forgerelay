@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { authenticateRemote } from "../auth/remote-auth.js";
 import {
@@ -210,62 +210,7 @@ test("Relay preserves workspace.conversation-health semantics on the Execution F
 });
 
 test("Relay preserves Composite top-level conversation age for remote member health", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "forgerelay-composite-relay-conversation-health-"));
-  const remoteRepo = join(root, "remote-repo");
-  const gatewayRoot = join(root, "gateway-root");
-  const remoteServerRoot = join(root, "remote-server");
-  const gatewayServerRoot = join(root, "gateway");
-  await setupGitRepository(remoteRepo);
-  await mkdir(gatewayRoot, { recursive: true });
-
-  const remote = await startForge(t, {
-    root: remoteServerRoot,
-    allowedRoot: remoteRepo,
-    ownerToken: "remote-composite-health-owner-token",
-    instanceId: "forge-relay-composite-health-remote",
-  });
-  const remoteRecord = await authenticateRemote(remote.endpoint, remote.ownerToken);
-  const gatewayConfigDir = join(gatewayServerRoot, "config");
-  await mkdir(gatewayConfigDir, { recursive: true });
-  await writeFile(join(gatewayConfigDir, "auth.json"), JSON.stringify({
-    ownerToken: "gateway-composite-health-owner-token",
-    instanceId: "forge-relay-composite-health-gateway",
-    remotes: { workstation: remoteRecord },
-  }, null, 2), { mode: 0o600 });
-  const client = await startGatewayClient(t, {
-    root: gatewayServerRoot,
-    allowedRoot: gatewayRoot,
-    configDir: gatewayConfigDir,
-  });
-  t.after(() => rm(root, { recursive: true, force: true }));
-
-  const composite = await client.callTool({
-    name: "open_workspace",
-    arguments: {
-      kind: "composite",
-      name: "remote-conversation-health",
-      context: "none",
-    },
-    _meta: { "openai/session": "composite-relay-health" },
-  });
-  assert.equal(composite.isError, undefined, resultText(composite));
-  const compositeId = String(structured(composite).workspaceId);
-  const mounted = await client.callTool({
-    name: "open_workspace",
-    arguments: {
-      action: "member",
-      workspaceId: compositeId,
-      memberAction: "add",
-      member: {
-        name: "code",
-        purpose: "Remote conversation health",
-        path: remoteRepo,
-        relay: "workstation",
-      },
-    },
-    _meta: { "openai/session": "composite-relay-health" },
-  });
-  assert.equal(mounted.isError, undefined, resultText(mounted));
+  const { client, compositeId } = await compositeRemoteMember(t, "composite-relay-health");
 
   for (let index = 0; index < 12; index += 1) {
     const panel = await client.callTool({
@@ -294,6 +239,110 @@ test("Relay preserves Composite top-level conversation age for remote member hea
   assert.equal(result.recommendedAction, "checkpoint");
   assert.equal((result.metrics as Record<string, unknown>).hostTurnCount, 12);
 });
+
+test("Composite remote member health counts turns after a relayed checkpoint by the gateway turn anchor", async (t) => {
+  const conversation = "composite-relay-anchor";
+  const gatewayClockSkewMs = 60 * 60 * 1_000;
+  const { client, compositeId } = await compositeRemoteMember(t, conversation, {
+    hostTurnClock: () => new Date(Date.now() + gatewayClockSkewMs),
+  });
+  const turn = async () => {
+    const panel = await client.callTool({
+      name: "activity_panel",
+      arguments: { workspaceId: compositeId },
+      _meta: { "openai/session": conversation },
+    });
+    assert.equal(panel.isError, undefined, resultText(panel));
+  };
+  const memberCapability = async (name: string, capabilityArguments: Record<string, unknown>) => {
+    const response = await client.callTool({
+      name: "capability",
+      arguments: { workspaceId: compositeId, member: "code", name, action: "run", arguments: capabilityArguments },
+      _meta: { "openai/session": conversation },
+    });
+    assert.equal(response.isError, undefined, resultText(response));
+    return structured(response).result as Record<string, unknown>;
+  };
+
+  for (let index = 0; index < 12; index += 1) await turn();
+  const created = await memberCapability("workspace.checkpoint", { operation: "create", name: "anchored" });
+  const checkpointId = String((created.checkpoint as Record<string, unknown>).id);
+
+  const atCheckpoint = await memberCapability("workspace.conversation-health", {});
+  assert.equal((atCheckpoint.latestCheckpoint as Record<string, unknown>).id, checkpointId);
+  assert.deepEqual(atCheckpoint.metrics, { hostTurnCount: 12, turnsSinceLatestCheckpoint: 0 });
+  assert.equal(atCheckpoint.recommendedAction, "continue");
+
+  await turn();
+  await turn();
+  const afterCheckpoint = await memberCapability("workspace.conversation-health", {});
+  assert.deepEqual(afterCheckpoint.metrics, { hostTurnCount: 14, turnsSinceLatestCheckpoint: 2 });
+});
+
+async function compositeRemoteMember(
+  t: TestContext,
+  conversation: string,
+  options: { hostTurnClock?: () => Date } = {},
+): Promise<{ client: Awaited<ReturnType<typeof startGatewayClient>>; compositeId: string }> {
+  const root = await mkdtemp(join(tmpdir(), "forgerelay-composite-relay-conversation-health-"));
+  const remoteRepo = join(root, "remote-repo");
+  const gatewayRoot = join(root, "gateway-root");
+  const remoteServerRoot = join(root, "remote-server");
+  const gatewayServerRoot = join(root, "gateway");
+  await setupGitRepository(remoteRepo);
+  await mkdir(gatewayRoot, { recursive: true });
+
+  const remote = await startForge(t, {
+    root: remoteServerRoot,
+    allowedRoot: remoteRepo,
+    ownerToken: "remote-composite-health-owner-token",
+    instanceId: "forge-relay-composite-health-remote",
+  });
+  const remoteRecord = await authenticateRemote(remote.endpoint, remote.ownerToken);
+  const gatewayConfigDir = join(gatewayServerRoot, "config");
+  await mkdir(gatewayConfigDir, { recursive: true });
+  await writeFile(join(gatewayConfigDir, "auth.json"), JSON.stringify({
+    ownerToken: "gateway-composite-health-owner-token",
+    instanceId: "forge-relay-composite-health-gateway",
+    remotes: { workstation: remoteRecord },
+  }, null, 2), { mode: 0o600 });
+  const client = await startGatewayClient(t, {
+    root: gatewayServerRoot,
+    allowedRoot: gatewayRoot,
+    configDir: gatewayConfigDir,
+    ...options,
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const composite = await client.callTool({
+    name: "open_workspace",
+    arguments: {
+      kind: "composite",
+      name: "remote-conversation-health",
+      context: "none",
+    },
+    _meta: { "openai/session": conversation },
+  });
+  assert.equal(composite.isError, undefined, resultText(composite));
+  const compositeId = String(structured(composite).workspaceId);
+  const mounted = await client.callTool({
+    name: "open_workspace",
+    arguments: {
+      action: "member",
+      workspaceId: compositeId,
+      memberAction: "add",
+      member: {
+        name: "code",
+        purpose: "Remote conversation health",
+        path: remoteRepo,
+        relay: "workstation",
+      },
+    },
+    _meta: { "openai/session": conversation },
+  });
+  assert.equal(mounted.isError, undefined, resultText(mounted));
+  return { client, compositeId };
+}
 
 async function checkpointStateFiles(workspacesDir: string): Promise<string[]> {
   let entries;

@@ -179,6 +179,16 @@ export const activityHostTurnSequence = sqliteTable("activity_host_turn_sequence
   value: integer("value").notNull(),
 });
 
+export const activityHostTurnCheckpointAnchors = sqliteTable(
+  "activity_host_turn_checkpoint_anchors",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    checkpointId: text("checkpoint_id").notNull(),
+    turnSequence: integer("turn_sequence").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.checkpointId] })],
+);
+
 export const bashOutputStreams = sqliteTable(
   "bash_output_streams",
   {

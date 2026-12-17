@@ -109,6 +109,14 @@ export class ActivityQueryService {
     return this.turns.currentSequence();
   }
 
+  recordRelayedCheckpointAnchor(workspaceId: string, checkpointId: string): number {
+    return this.turns.recordCheckpointAnchor(workspaceId, checkpointId);
+  }
+
+  relayedCheckpointAnchor(workspaceId: string, checkpointId: string): number | undefined {
+    return this.turns.checkpointAnchor(workspaceId, checkpointId);
+  }
+
   turnWorkspaceId(turnId: string): string | undefined {
     return this.turns.get(turnId)?.workspaceId;
   }

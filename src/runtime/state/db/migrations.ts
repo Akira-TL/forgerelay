@@ -117,6 +117,11 @@ const migrations: Migration[] = [
     name: "activity-host-turn-sequence",
     up: migrateActivityHostTurnSequence,
   },
+  {
+    version: 23,
+    name: "activity-host-turn-checkpoint-anchors",
+    up: migrateActivityHostTurnCheckpointAnchors,
+  },
 ];
 
 export function migrateDatabase(sqlite: Database.Database): void {
@@ -545,6 +550,17 @@ function migrateActivityHostTurnSequence(sqlite: Database.Database): void {
 
     create index if not exists activity_host_turns_conversation_workspace_sequence_idx
       on activity_host_turns(conversation_scope_id, workspace_id, turn_sequence);
+  `);
+}
+
+function migrateActivityHostTurnCheckpointAnchors(sqlite: Database.Database): void {
+  sqlite.exec(`
+    create table if not exists activity_host_turn_checkpoint_anchors (
+      workspace_id text not null,
+      checkpoint_id text not null,
+      turn_sequence integer not null,
+      primary key (workspace_id, checkpoint_id)
+    );
   `);
 }
 

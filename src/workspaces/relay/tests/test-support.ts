@@ -161,6 +161,7 @@ export async function startGatewayClient(
     toolMode?: "minimal" | "full" | "codex";
     mediaMaxBytes?: number;
     executionRuntime?: TestExecutionRuntime;
+    hostTurnClock?: () => Date;
   },
 ): Promise<Client> {
   const stateDir = options.stateDir ?? join(options.root, "state");
@@ -183,7 +184,10 @@ export async function startGatewayClient(
   const workspaces = new WorkspaceRegistry(config, workspaceStore);
   const auditStore = new ActivityAuditStore(stateDir);
   const bashOutputStore = new BashOutputStore(stateDir);
-  const hostTurnStore = new HostTurnStore(stateDir);
+  const hostTurnStore = new HostTurnStore(
+    stateDir,
+    options.hostTurnClock ? { now: options.hostTurnClock } : {},
+  );
   const activityQueries = new ActivityQueryService(hostTurnStore, auditStore, bashOutputStore);
   const processSessions = new ProcessManager({ outputAudit: bashOutputStore });
   const activityLifecycle = new ActivityLifecycle(auditStore, {

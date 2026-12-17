@@ -34,3 +34,19 @@
 3. 只有最近一个检查点参与统计，用户创建下一个检查点后，旧检查点就不再影响结果。
 
 写入版本 2 之后，旧版 ForgeRelay 不能再读取这个检查点状态文件。
+
+## 复合工作区的远端成员
+
+复合工作区（Composite Workspace）的成员可以是经工作区中继（Workspace Relay）接入的远端工作区。对这样的成员调用 `workspace.conversation-health` 时：
+
+1. 网关 ForgeRelay 把调用转发给远端执行 ForgeRelay，远端用自己的状态目录得出 Task、检查点和 Git 状态；
+2. 网关再用自己状态库里、以复合工作区 ID 记录的 Host Turn 重新计算 `hostTurnCount` 和 `turnsSinceLatestCheckpoint`（`src/mcp/server/workspace/runtime/conversation-health-relay.ts`）。
+
+远端检查点的 `turnAnchor` 是远端状态库的 Host Turn 序号，网关的 Host Turn 序号来自另一个状态库，两者不能比较；远端也不会把 `turnAnchor` 返回给网关。原来的时间戳比较在这里同样不可靠：检查点的 `createdAt` 来自远端主机的时钟，Host Turn 的 `created_at` 来自网关主机的时钟。
+
+因此网关为经它中继创建的远端检查点另外记录一个本地锚点：
+
+- 经网关转发的 `workspace.checkpoint` `create` 成功返回后，网关把“执行工作区 ID + 检查点 ID → 网关状态库当前的 Host Turn 计数”写入网关状态库的 `activity_host_turn_checkpoint_anchors` 表（数据库迁移 23）。执行工作区 ID 是网关上代表该远端工作区的 ID；锚点和它所比较的 Host Turn 在同一个状态库里。
+- 重新计算时，网关用远端返回的 `latestCheckpoint.id` 查这张表。查到时按 `turn_sequence > 锚点` 统计；查不到时（检查点不是经这个网关创建的，例如直接在远端主机上创建，或在升级前创建）退回到 `created_at > checkpoint.createdAt` 的旧规则。
+- 普通中继工作区（不经复合工作区）不做重新计算，统计完全在远端执行 ForgeRelay 上进行，使用远端检查点自己的 `turnAnchor`。网关仍会记录本地锚点，这样之后把该远端工作区加入复合工作区时也能使用。
+- 删除执行工作区的 Activity 历史时，网关一并删除该工作区的本地锚点。

@@ -85,6 +85,23 @@ export class HostTurnStore {
     return row?.value ?? 0;
   }
 
+  recordCheckpointAnchor(workspaceId: string, checkpointId: string): number {
+    const row = this.database.sqlite.prepare(
+      `insert or replace into activity_host_turn_checkpoint_anchors (workspace_id, checkpoint_id, turn_sequence)
+       select ?, ?, value from activity_host_turn_sequence where id = 1
+       returning turn_sequence`,
+    ).get(workspaceId, checkpointId) as { turn_sequence: number };
+    return row.turn_sequence;
+  }
+
+  checkpointAnchor(workspaceId: string, checkpointId: string): number | undefined {
+    const row = this.database.sqlite.prepare(
+      `select turn_sequence from activity_host_turn_checkpoint_anchors
+       where workspace_id = ? and checkpoint_id = ?`,
+    ).get(workspaceId, checkpointId) as { turn_sequence: number } | undefined;
+    return row?.turn_sequence;
+  }
+
   countForConversationWorkspace(
     conversationScopeId: string,
     workspaceId: string,
@@ -108,6 +125,9 @@ export class HostTurnStore {
   deleteWorkspace(workspaceId: string): void {
     this.database.sqlite.prepare(
       "delete from activity_host_turns where workspace_id = ?",
+    ).run(workspaceId);
+    this.database.sqlite.prepare(
+      "delete from activity_host_turn_checkpoint_anchors where workspace_id = ?",
     ).run(workspaceId);
   }
 
