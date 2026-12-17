@@ -11,6 +11,7 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 以下约束不依赖调研结论，任何实施方案都必须满足：
 
 1. **一次只有一个执行者。** 沿用 Subagent Session “同一时刻至多一个 active execution”的不变量。ForgeRelay 在每次发送前确认没有其他进程正在驱动该 provider 会话；无法确认或已被占用时返回 `subagent.busy` 一类的明确错误，不得静默派生会话副本、不得与正在运行的进程并发写同一会话历史。若 provider 自身在冲突时会创建副本，ForgeRelay 必须识别并拒绝这种结果，而不是把副本当作原会话报告给 Host。
+   （2026-12-17 补充）若 provider 自身对同一会话的写入方提供原子、立即拒绝的仲裁，且该仲裁覆盖所有可能的写入方，则以它作为最终确认：ForgeRelay 先用可得的信号预检，执行时 provider 拒绝即如实报告为被持有，不重试、不派生副本。Codex 的线程写锁满足这一条件（`flock` 排他、非阻塞，覆盖同一 `CODEX_HOME` 下的 TUI、`codex exec` 与编辑器扩展，见 `docs/reference/research/2026-12-provider-session-holder-detection.md`）；OpenCode 1.18.34 没有会话锁，不满足。绑定不等于整个绑定期独占：两次执行之间其他写入方仍可以续接该会话，但任一时刻只会有一个写入方。
 2. **不提升权限。** 由 ForgeRelay 自己启动执行时（续接未被持有的会话），使用 ForgeRelay 配置的 profile 权限，不继承外部会话原有的权限模式。向被其他进程持有的会话投递消息时，会话按用户为它设定的权限运行，由 provider 自身的入站控制把关；ForgeRelay 不伪造发送方的权限类别，不读取会话令牌或密钥文件冒充会话自身的子进程，不重试绕过被扣留或被拒绝的消息。（此条按调研 R2 修订）
 3. **Workspace 归属。** 外部会话只在其工作目录位于当前 Workspace 内时可见、可控；不跨 Workspace、不越过 allowed root。Composite Workspace 按成员 Workspace 各自判定。
 4. **不销毁用户数据。** 解除 ForgeRelay 对外部会话的控制、删除对应的 ForgeRelay 记录，都不得删除 provider 自己保存的会话记录、transcript 或 worktree，与“删除 checkout Workspace 不得删除用户项目目录”同理。
