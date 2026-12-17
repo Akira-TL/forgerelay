@@ -22,7 +22,7 @@ name = subagent.session
 action = run
 ```
 
-当前支持八个 operation：
+当前支持九个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
@@ -31,7 +31,8 @@ action = run
 - `stop`：取消当前 active Run，但保留 Session；
 - `delete`：显式删除 idle Session 的 ForgeRelay coordination state；
 - `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）；
-- `events`：按游标读取 active Run 或 latest Run 的归一化事件。
+- `events`：按游标读取 active Run 或 latest Run 的归一化事件；
+- `deliver`：向一个被其他进程持有的 External Provider Session 投递一条消息。
 
 `subagent.session` 不支持 `batch.execute`。
 
@@ -151,6 +152,40 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 - `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。
 
 被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume` 等续接命令，这会让两个进程同时写同一会话历史。
+
+## deliver：向被持有的外部会话投递消息
+
+当用户要你推动一个正开着的会话（例如桌面端或终端里的 Claude Code 会话）时，用 `deliver` 发一条消息。需要该 provider 的设置为 `write`。先 `discover` 确认目标 `held: true`。
+
+```json
+{
+  "operation": "deliver",
+  "provider": "claude",
+  "providerSessionId": "<discover 返回的 ID>",
+  "message": "自包含的消息正文"
+}
+```
+
+`message` 为 1 至 1,000,000 个字符。消息会以目标会话自己的权限模式运行，由该会话的入站控制把关；写清楚目标与约束，不要假设会话知道你的上下文。
+
+返回 `outcome`：
+
+- `delivered`：消息已写入会话的收件入口。**这不代表会话已处理它**：会话的入站控制仍可能扣留（例如绕过权限模式下等待用户批准，超时后丢弃）或拒绝它。
+- `held`：provider 报告消息被扣留等待批准；
+- `refused`：provider 拒绝了消息，原因见 `reason`；
+- `unsupported`：这个会话当前无法投递（例如协议版本未经验证、没有收件入口、原生 Windows），原因见 `reason`。
+
+另有 `observed`：投递后观察到的 `held` 与 `status`。结果中没有 Subagent Session 或 Run ID；投递不创建 Session 或 Run，也不出现在 `list` 中。回复需要之后读取会话记录或重新 `discover` 看状态是否回到空闲。
+
+不要重试 `held`、`refused` 或 `unsupported` 的消息，也不要改用 `bash` 续接该会话；把结果如实告诉用户。
+
+错误：
+
+- `subagent.external_session_disabled`：设置不是 `write`。告知用户，不要自行修改配置。
+- `subagent.external_session_unsupported`：该 provider 不支持投递（当前只有 Claude Code 支持）。
+- `subagent.external_session_not_found`：当前 Workspace 内没有这个会话。
+- `subagent.external_session_not_held`：没有进程持有该会话。投递只面向被持有的会话，ForgeRelay 不会为投递而续接它。
+- `subagent.external_session_holder_unknown`：无法判定持有状态，本次投递被拒绝。
 
 ## 后台完成与结果交付
 

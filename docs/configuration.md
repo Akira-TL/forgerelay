@@ -995,6 +995,14 @@ for held sessions and lists session file names under
 `$CLAUDE_CONFIG_DIR/projects/` (default `~/.claude/projects/`) for sessions that
 no process holds. ForgeRelay does not read the content of those files.
 
+Claude Code delivery (`deliver`, `write` level) reads the target process record
+under `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` and writes one message line to the
+session's inbox socket, only when the record's `peerProtocol` is a version the
+adapter has verified. ForgeRelay sends no authentication line or sender permission
+class and never reads `.key` files or `CLAUDE_CODE_MESSAGING_TOKEN`. Delivery is
+unsupported on native Windows. A `delivered` outcome means the line was written to
+the inbox socket; the session's own inbound controls can still hold or refuse it.
+
 The ForgeRelay-owned `subagents` capability guide teaches the current CLI
 workflow on demand:
 

@@ -11,6 +11,7 @@ import {
   type ExternalProviderSessionObservation,
 } from "../providers/external-sessions.js";
 import type { ExternalProviderSessionOperationInput } from "./external-session-schema.js";
+import { deliverExternalProviderSessionMessage } from "./external/deliver.js";
 
 export type ExternalProviderSessionPort = (
   provider: SubagentProvider,
@@ -41,6 +42,12 @@ export class ExternalProviderSessionOperations {
     switch (input.operation) {
       case "discover":
         return this.discover(input.provider, scope);
+      case "deliver":
+        return deliverExternalProviderSessionMessage(input, {
+          workspaceRoot: scope.workspaceRoot,
+          capability: await this.capability(input.provider),
+          requireWriteAccess: () => this.requireAccess(input.provider, "write", "deliver"),
+        });
     }
   }
 

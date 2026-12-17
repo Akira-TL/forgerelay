@@ -176,6 +176,12 @@ External MCP configuration and OAuth state belong to the Execution ForgeRelay fo
 
 External MCP result references are not implicitly dereferenced. Paths, URLs and MCP resource references returned by an upstream server remain references unless the Agent explicitly reads them or an explicitly configured External MCP transform Hook changes the result.
 
+## External Provider Sessions
+
+External Provider Session control is off per provider until the user sets `externalProviderSessions.<provider>` to `read` or `write`; enabling it is the one-time risk acknowledgement. Only sessions whose working directory is inside the current Workspace are visible or controllable.
+
+Delivering a message to a held session makes that session act with the permission mode its user gave it, not with a ForgeRelay profile. ForgeRelay acts only as an undeclared sender: it does not forge a sender permission class, does not read session tokens or `.key` files to pose as the session's child process, does not send an authentication line, and does not retry held or refused messages. The provider's inbound controls (for Claude Code, `crossSessionInbound` and `dialogExpiry`) decide what happens to the message. ForgeRelay never resumes a held session, and delivery creates no Subagent Session or Subagent Run. Each delivery is an Activity audit fact recording the target, the message length and the outcome, not the message text.
+
 ## Lifecycle hooks
 
 Hook command 是本地代码执行，使用与 ForgeRelay 相同的操作系统用户权限并继承进程环境。

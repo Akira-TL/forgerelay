@@ -34,6 +34,9 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
       operation: argumentsValue.operation,
       ...(typeof argumentsValue.target === "string" ? { target: argumentsValue.target } : {}),
       ...(typeof argumentsValue.provider === "string" ? { provider: argumentsValue.provider } : {}),
+      ...(typeof argumentsValue.providerSessionId === "string"
+        ? { providerSessionId: argumentsValue.providerSessionId }
+        : {}),
       ...(typeof argumentsValue.sessionId === "string" ? { sessionId: argumentsValue.sessionId } : {}),
       ...(typeof argumentsValue.model === "string" ? { model: argumentsValue.model } : {}),
       ...(typeof argumentsValue.thinking === "string" ? { thinking: argumentsValue.thinking } : {}),
@@ -41,6 +44,7 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
       ...(typeof argumentsValue.runId === "string" ? { runId: argumentsValue.runId } : {}),
       ...(typeof argumentsValue.cursor === "number" ? { cursor: argumentsValue.cursor } : {}),
       ...(typeof argumentsValue.limit === "number" ? { limit: argumentsValue.limit } : {}),
+      ...(typeof argumentsValue.message === "string" ? { messageLength: argumentsValue.message.length } : {}),
     },
   };
 }
@@ -145,6 +149,7 @@ function summarizeExternalMcpCapabilityResult(result: Record<string, unknown>): 
 
 function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Record<string, unknown> {
   if (result.operation === "discover") return summarizeExternalProviderSessionDiscovery(result);
+  if (result.operation === "deliver") return summarizeExternalProviderSessionDelivery(result);
   const summary: Record<string, unknown> = { operation: result.operation };
   const session = isAuditRecord(result.session) ? result.session : undefined;
   if (session) {
@@ -198,5 +203,18 @@ function summarizeExternalProviderSessionDiscovery(result: Record<string, unknow
         status: entry.status,
       }];
     }),
+  };
+}
+
+function summarizeExternalProviderSessionDelivery(result: Record<string, unknown>): Record<string, unknown> {
+  const observed = isAuditRecord(result.observed) ? result.observed : undefined;
+  return {
+    operation: result.operation,
+    provider: result.provider,
+    access: result.access,
+    providerSessionId: result.providerSessionId,
+    outcome: result.outcome,
+    ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
+    ...(observed ? { observed: { held: observed.held, status: observed.status } } : {}),
   };
 }
