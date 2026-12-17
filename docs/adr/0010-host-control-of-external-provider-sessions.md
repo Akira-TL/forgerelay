@@ -1,6 +1,6 @@
 # Host 可以控制非 ForgeRelay 创建的 provider 会话
 
-状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，“待用户裁定”中的事项确认后再进入实现。
+状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，默认开关、消息帧格式与依赖已由用户确认（2026-12-17），概念命名确认后进入实现。
 
 ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 coding runtime 会话，例如用户在终端或 Claude 桌面端开着的 Claude Code 会话。控制包括：列出会话及其状态、读取会话内容、向会话发送消息并取得回复、停止会话中正在进行的执行。典型用途是让 Host 代替用户照看、推动或收尾若干已有会话，而不只是委派全新的 Subagent。
 
@@ -27,13 +27,13 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 3. **各 provider 的投递入口：** Claude Code 使用有官方文档的会话收件套接字（跨会话消息功能）；Codex 使用官方的 `codex queue`；OpenCode 和 ACP 类 provider 第一期只支持未被持有的会话。
 4. **回复通过读取会话记录取得。** ForgeRelay 不实现 provider 的回复地址协议。Claude 会话记录是内部格式，读取时走官方接口，不直接解析 JSONL。
 5. **运行过程观察与本 ADR 合并设计。** ForgeRelay 自己执行的续接，其事件挂在 Subagent Run 上；被持有会话的过程只从会话记录读取，不复制进 Activity 审计。
+6. **默认关闭，按 provider 分两级开启。** 外部会话控制按 provider 在配置中开启，默认关闭；分“只读”（发现、读取状态与记录）与“写入”（投递、续接、停止）两级，写入级包含只读级。开启即视为用户确认风险，之后不逐次审批。provider 自身的入站控制（如 Claude Code 的 `crossSessionInbound`、`dialogExpiry`）照常生效。
+7. **接受 Claude 消息帧格式依赖，并做版本门控。** 向 Claude 会话收件套接字投递时，使用调研得到的消息行格式。只在会话声明的 `peerProtocol` 属于 adapter 已验证的版本时投递，其他版本明确返回不支持；集成测试覆盖该格式。
+8. **引入 `@anthropic-ai/claude-agent-sdk` 读取 Claude 会话记录。** 依赖只在 Claude adapter 中使用，不进入核心领域模型。
 
 ## 待用户裁定
 
-- **概念命名：** “被持有的外部会话”在 `CONTEXT.md` 中的正式名称，以及它与 Subagent Session 的关系是否作为新词条。
-- **默认开关：** 建议按 provider 配置，默认关闭；分“只读”（发现、读取）与“写入”（投递、续接、停止）两级；开启后不逐次审批。
-- **Claude 消息帧格式：** 收件套接字有文档，但消息行格式没有文档，是从可执行文件字符串推断并实验得到的。需要决定是否接受这个依赖，并以 `peerProtocol` 做版本门控。
-- **新增依赖：** 读取 Claude 会话记录需要引入 `@anthropic-ai/claude-agent-sdk`。
+- **概念命名：** “被持有的外部会话”在 `CONTEXT.md` 中的正式名称，以及它与 Subagent Session 的关系。
 
 ## 调研计划
 
