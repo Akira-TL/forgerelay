@@ -13,6 +13,7 @@ import {
 import type { ExternalProviderSessionOperationInput } from "./external-session-schema.js";
 import { deliverExternalProviderSessionMessage } from "./external/deliver.js";
 import { bindExternalProviderSession, type ExternalProviderSessionGate } from "./external/binding.js";
+import { readExternalProviderSessionRecord } from "./external/record.js";
 
 export type ExternalProviderSessionPort = (
   provider: SubagentProvider,
@@ -52,6 +53,15 @@ export class ExternalProviderSessionOperations {
         });
       case "bind":
         return bindExternalProviderSession(input, scope, this.config, this.gate());
+      case "read": {
+        const capability = await this.capability(input.provider);
+        if (!capability?.readRecord) throw unsupported(input.provider, "read");
+        const access = this.requireAccess(input.provider, "read", "read");
+        return readExternalProviderSessionRecord(
+          { ...input, detail: input.detail ?? "summary", access, workspaceRoot: scope.workspaceRoot },
+          capability.readRecord.bind(capability),
+        );
+      }
     }
   }
 

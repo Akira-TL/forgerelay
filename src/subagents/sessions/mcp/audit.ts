@@ -37,6 +37,7 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
       ...(typeof argumentsValue.providerSessionId === "string"
         ? { providerSessionId: argumentsValue.providerSessionId }
         : {}),
+      ...(typeof argumentsValue.detail === "string" ? { detail: argumentsValue.detail } : {}),
       ...(typeof argumentsValue.sessionId === "string" ? { sessionId: argumentsValue.sessionId } : {}),
       ...(typeof argumentsValue.providerSessionId === "string"
         ? { providerSessionId: argumentsValue.providerSessionId }
@@ -153,6 +154,7 @@ function summarizeExternalMcpCapabilityResult(result: Record<string, unknown>): 
 function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Record<string, unknown> {
   if (result.operation === "discover") return summarizeExternalProviderSessionDiscovery(result);
   if (result.operation === "deliver") return summarizeExternalProviderSessionDelivery(result);
+  if (result.operation === "read") return summarizeExternalProviderSessionRecordRead(result);
   const summary: Record<string, unknown> = { operation: result.operation };
   if (result.operation === "bind") {
     summary.provider = result.provider;
@@ -223,5 +225,18 @@ function summarizeExternalProviderSessionDelivery(result: Record<string, unknown
     outcome: result.outcome,
     ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
     ...(observed ? { observed: { held: observed.held, status: observed.status } } : {}),
+  };
+}
+
+function summarizeExternalProviderSessionRecordRead(result: Record<string, unknown>): Record<string, unknown> {
+  return {
+    operation: result.operation,
+    provider: result.provider,
+    access: result.access,
+    providerSessionId: result.providerSessionId,
+    detail: result.detail,
+    totalEntries: result.totalEntries,
+    returnedEntries: Array.isArray(result.entries) ? result.entries.length : 0,
+    omittedEntries: result.omittedEntries,
   };
 }

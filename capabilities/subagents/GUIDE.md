@@ -22,7 +22,7 @@ name = subagent.session
 action = run
 ```
 
-当前支持十个 operation：
+当前支持十一个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
@@ -32,6 +32,7 @@ action = run
 - `delete`：显式删除 idle Session 的 ForgeRelay coordination state；
 - `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）；
 - `bind`：把一个未被其他进程持有的 External Provider Session 绑定为新的 Subagent Session；
+- `read`：读取一个 External Provider Session 的近期记录，默认返回摘要；
 - `events`：按游标读取 active Run 或 latest Run 的归一化事件；
 - `deliver`：向一个被其他进程持有的 External Provider Session 投递一条消息。
 
@@ -153,6 +154,31 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 - `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。
 
 被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume` 等续接命令，这会让两个进程同时写同一会话历史。
+
+## read：读取外部 provider 会话的记录
+
+`read` 读取一个 External Provider Session 的近期记录，用来了解会话进行到哪里、得到被投递消息的回复。和 `discover` 一样，需要该 provider 的设置为 `read` 或 `write`。
+
+```json
+{
+  "operation": "read",
+  "provider": "claude",
+  "providerSessionId": "<discover 返回的 providerSessionId>"
+}
+```
+
+- 默认 `detail` 为 `summary`：返回最近至多 20 条条目，每条文本至多 1 KiB，工具调用只给工具名，工具结果只给是否出错。
+- 需要工具输入、工具输出或更长的文本时，显式传 `"detail": "full"`：返回最近至多 1000 条条目，单条至多 8 KiB，全部条目合计至多 256 KiB。先用摘要判断是否需要全文。
+- 条目类型与 `events` 相同：`message`、`tool_call`、`tool_result`、`error`，带时间 `at`（provider 提供时）；被截断的条目带 `truncated: true`。
+- 返回值还包含 `cwd`、`title`、`createdAt`、`updatedAt`（provider 提供时）、记录条目总数 `totalEntries`、未返回的较早条目数 `omittedEntries`，以及本次生效的上限 `bounds`。
+
+读取不打开、不续接、不锁定会话，被持有和未被持有的会话都可以读。`read` 不返回持有状态，需要时调用 `discover`。返回内容是 provider 会话记录的原文片段，ForgeRelay 不遮盖其中可能出现的密钥；转述给用户时只摘取需要的部分。
+
+错误：
+
+- `subagent.external_session_not_found`：会话不存在，或它的工作目录不在当前 Workspace 内。
+- `subagent.external_session_unsupported`：该 provider 不支持读取会话记录（当前只有 Claude Code 支持）。
+- `subagent.external_session_disabled`：该 provider 的设置为 `off`。
 
 ## deliver：向被持有的外部会话投递消息
 

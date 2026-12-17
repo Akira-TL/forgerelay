@@ -1,4 +1,5 @@
 import type { SubagentProvider } from "../profiles.js";
+import type { SubagentRunEvent } from "./run-events.js";
 
 export const EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS = ["off", "read", "write"] as const;
 
@@ -47,8 +48,20 @@ export interface ExternalProviderSessionDeliveryResult {
 
 export interface ExternalProviderSessionRecordInput {
   providerSessionId: string;
-  detail: "summary" | "full";
+  maxEntries: number;
   signal?: AbortSignal;
+}
+
+export type ExternalProviderSessionRecordEntry = SubagentRunEvent & { at?: string };
+
+export interface ExternalProviderSessionRecord {
+  providerSessionId: string;
+  cwd: string;
+  title?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  totalEntries: number;
+  entries: ExternalProviderSessionRecordEntry[];
 }
 
 export interface ExternalProviderSessionStopInput {
@@ -60,7 +73,7 @@ export interface ExternalProviderSessionCapability {
   discover?(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]>;
   holderStatus?(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState>;
   deliver?(input: ExternalProviderSessionDeliverInput): Promise<ExternalProviderSessionDeliveryResult>;
-  readRecord?(input: ExternalProviderSessionRecordInput): Promise<unknown>;
+  readRecord?(input: ExternalProviderSessionRecordInput): Promise<ExternalProviderSessionRecord | undefined>;
   stop?(input: ExternalProviderSessionStopInput): Promise<ExternalProviderSessionHolderState>;
 }
 

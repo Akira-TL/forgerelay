@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { SUBAGENT_PROVIDERS, type SubagentProvider } from "../profiles.js";
 
+export const EXTERNAL_PROVIDER_SESSION_RECORD_DETAILS = ["summary", "full"] as const;
+
+export type ExternalProviderSessionRecordDetail = (typeof EXTERNAL_PROVIDER_SESSION_RECORD_DETAILS)[number];
+
 export const EXTERNAL_PROVIDER_SESSION_MESSAGE_MAX_LENGTH = 1_000_000;
 
 export type ExternalProviderSessionOperationInput =
@@ -21,9 +25,15 @@ export type ExternalProviderSessionOperationInput =
       target?: string;
       model?: string;
       thinking?: string;
+    }
+  | {
+      operation: "read";
+      provider: SubagentProvider;
+      providerSessionId: string;
+      detail?: ExternalProviderSessionRecordDetail;
     };
 
-export const EXTERNAL_PROVIDER_SESSION_OPERATIONS = ["discover", "deliver", "bind"] as const satisfies readonly
+export const EXTERNAL_PROVIDER_SESSION_OPERATIONS = ["discover", "deliver", "bind", "read"] as const satisfies readonly
   ExternalProviderSessionOperationInput["operation"][];
 
 export const externalProviderSessionInputSchemas = [
@@ -44,6 +54,12 @@ export const externalProviderSessionInputSchemas = [
     target: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
     thinking: z.string().min(1).optional(),
+  }).strict(),
+  z.object({
+    operation: z.literal("read"),
+    provider: z.enum(SUBAGENT_PROVIDERS),
+    providerSessionId: z.string().min(1).max(256),
+    detail: z.enum(EXTERNAL_PROVIDER_SESSION_RECORD_DETAILS).optional(),
   }).strict(),
 ] as const;
 

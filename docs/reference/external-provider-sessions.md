@@ -7,16 +7,18 @@
 | 位置 | 职责 |
 | --- | --- |
 | `src/subagents/providers/external-sessions.ts` | 提供方适配器契约中的外部会话能力，以及 `off` / `read` / `write` 访问级别类型。 |
-| `src/subagents/providers/adapters/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定与投递入口。 |
+| `src/subagents/providers/adapters/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取与投递入口。 |
 | `src/subagents/providers/adapters/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
 | `src/subagents/sessions/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
 | `src/subagents/sessions/external/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
 | `src/subagents/sessions/external/binding.ts` | 绑定操作，以及已绑定 Subagent Session 续接前的持有状态复查。 |
+| `src/subagents/sessions/external/record.ts` | 会话记录读取：摘要与全文的上限、内容规范化、Workspace 归属判定、结果形状。 |
+| `src/subagents/sessions/external/workspace-containment.ts` | 按真实路径判断会话工作目录是否位于 Workspace 内。 |
 | `src/subagents/sessions/capability.ts` | 外部会话操作交给上面的核心模块；`resume` 前对已绑定的 Session 调用持有状态复查。 |
 | `src/subagents/sessions/mcp/audit.ts` | 外部会话操作的 Activity 审计摘要。 |
 
-核心模块不出现提供方名称、命令或文件格式；提供方机制只在适配器中。新增外部会话操作时，在 schema 模块加输入、在核心模块加处理，`capability.ts` 与 `capability-registry.ts` 无需再改。
+核心模块不出现提供方名称、命令或文件格式；提供方机制只在适配器中。`src/subagents/providers/external-session-boundaries.test.ts` 检查核心模块不含提供方名称，并检查 `@anthropic-ai/claude-agent-sdk` 只被 Claude 适配器导入。核心侧新增的外部会话模块放在 `src/subagents/sessions/external/` 下。新增外部会话操作时，在 schema 模块加输入、在核心模块加处理，`capability.ts` 与 `capability-registry.ts` 无需再改。
 
 ## 适配器契约
 
@@ -24,8 +26,9 @@
 
 - `discover`：列出与给定 Workspace 相关的会话，返回每个会话的提供方会话 ID、工作目录、名称、持有状态与忙闲状态；
 - `holderStatus`：判定单个会话当前是否被持有、是否忙；绑定与已绑定 Session 的续接都依赖它；
+- `readRecord`：按提供方会话 ID 读取会话记录，返回工作目录、标题、创建与更新时间、记录条目总数，以及最近的至多 `maxEntries` 条条目；会话不存在时返回 `undefined`。条目沿用 Subagent Run 事件的形状（`message`、`tool_call`、`tool_result`、`error`），另带可选的时间 `at`；
 - `deliver`：向被持有的会话投递一条消息，返回 `delivered`、`held`、`refused` 或 `unsupported`，可附提供方原因与投递后观察到的持有状态；
-- `readRecord`、`stop`：留给后续议题实现。
+- `stop`：留给后续议题实现。
 
 核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`。
 
@@ -83,6 +86,23 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 
 `bind` 与各类拒绝都作为 `capability` Activity 记录：请求摘要含 `operation`、`provider`、`providerSessionId`；成功结果记录提供方、外部 ID 与 Session 摘要；拒绝记录错误码与错误信息。已绑定 Session 的 `resume` 拒绝同样以错误码出现在该次调用的 Activity 中。
 
+## 读取操作
+
+`subagent.session` 的 `read` 操作需要 `provider` 与 `providerSessionId`，可选 `detail`（`summary` 默认，`full` 需显式给出）。`read` 与 `write` 级别可用，`off` 时拒绝。
+
+- 读取不判定也不改变持有状态：不打开、不续接、不锁定会话，不创建 Subagent Session 或 Subagent Run。被持有与未被持有的会话都可以读取；持有状态由 `discover` 提供。
+- 会话不存在，或记录中的工作目录不在当前 Workspace 内时，都返回 `subagent.external_session_not_found`，不透露 Workspace 外会话是否存在。
+- 上限由核心决定（`EXTERNAL_PROVIDER_SESSION_RECORD_BOUNDS`），适配器只按 `maxEntries` 返回最近的条目：
+
+  | `detail` | 最多条目 | 单条文本上限 | 条目总大小上限 | 工具调用输入与工具结果输出 |
+  | --- | --- | --- | --- | --- |
+  | `summary` | 20 | 1 KiB | 32 KiB | 只保留工具名、调用 ID 与是否出错 |
+  | `full` | 1000 | 8 KiB | 256 KiB | 保留，单条 8 KiB |
+
+  超过总大小上限时从最早的条目开始舍弃；结果中的 `omittedEntries` 为未返回的较早条目数，被截断的条目带 `truncated: true`，`bounds` 给出本次生效的条目数与总大小上限。
+- 内容规范化：每个条目经过与 Subagent Run 事件相同的 `boundSubagentRunEvent` 处理，其中文本与载荷经过 Activity 审计使用的 `normalizeAuditValue`（转为 JSON 值、去掉函数与循环引用、日期转为 ISO 字符串），再按字节截断。ForgeRelay 目前没有识别并遮盖密钥或令牌的脱敏规则，`normalizeAuditValue` 也不做这类遮盖；会话记录中出现的密钥会原样返回给 Host。
+- 每次调用（包括被拒绝的调用）都作为一条 `capability` Activity 记录。请求摘要含 `operation`、`provider`、`providerSessionId` 与 `detail`；成功结果只记录提供方、访问级别、提供方会话 ID、`detail` 与条目计数（总数、返回数、省略数），不记录标题、工作目录或任何条目内容。
+
 ## Claude Code
 
 - 被持有的会话来自 `claude agents --json`（命令可用 `CLAUDE_COMMAND` 覆盖）。列表中的会话均视为被持有，`status` 直接对应 `busy` / `idle`。命令失败或输出不是 JSON 数组时，持有状态视为无法判定。
@@ -90,6 +110,8 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 - 因为归属按会话记录中的 `cwd` 判定，不再依赖编码后的项目目录名：工作目录在子目录中的未持有会话可以列出，编码相同的不同路径（例如 `/a/b-c` 与 `/a/b/c`）不会互相混淆，超长路径的截断编码也不影响归属。
 - SDK 从进程环境变量 `CLAUDE_CONFIG_DIR` 读取配置目录，不使用适配器构造时传入的环境对象；ForgeRelay 运行时两者相同。
 - `listSessions()` 不带目录参数时会扫描所有项目目录，每个会话文件只读取头尾元数据。会话数量很多时发现会相应变慢。
+- 会话记录通过 SDK 的 `getSessionInfo()` 与 `getSessionMessages()` 读取，不直接解析 JSONL。`getSessionInfo()` 提供工作目录、标题（用户设置的标题，否则为 SDK 给出的摘要，通常是首条提示）、创建时间与最后修改时间；没有工作目录的会话视为不存在。`getSessionMessages()` 按会话链返回用户与助手消息，适配器用与 Subagent Run 事件相同的 `normalizeClaudeStreamRecord` 转成条目，并带上消息的 `timestamp`。提供方会话 ID 不是 UUID 时直接视为不存在，不交给 SDK。
+- SDK 读取会话时总是读取并解析整个会话文件，`maxEntries` 只限制返回给核心的条目数，不限制读取量。
 - `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external-session-boundaries.test.ts` 断言其他源码文件都不导入它。该包通过可选依赖附带各平台的 Claude Code 可执行文件，安装体积因此增大；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
 
 ### 投递

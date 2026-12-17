@@ -19,6 +19,23 @@ test("the Claude Agent SDK is imported only by the Claude adapter", async () => 
   assert.deepEqual(outsideAdapter, []);
 });
 
+test("core External Provider Session modules contain no provider names or provider mechanics", async () => {
+  const sessionsRoot = join(sourceRoot, "subagents", "sessions");
+  const coreFiles = [
+    join(sessionsRoot, "external-sessions.ts"),
+    join(sessionsRoot, "external-session-schema.ts"),
+    ...(await sourceFiles(join(sessionsRoot, "external"))).filter((file) => !file.endsWith(".test.ts")),
+  ];
+  const offenders: string[] = [];
+  for (const file of coreFiles) {
+    const text = await readFile(file, "utf8");
+    if (/\b(claude|codex|opencode|copilot|anthropic)\b|\.jsonl\b|agents --json/i.test(text)) {
+      offenders.push(portable(relative(sourceRoot, file)));
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
 async function sourceFiles(directory: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {

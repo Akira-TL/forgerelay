@@ -76,6 +76,21 @@ try {
     sessionId: storedSubId,
     cwd: join(workspace, "packages", "core"),
     startedAt: 1_765_000_002_000,
+    messages: [
+      { role: "user", content: "Fix the parser" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Looking at the parser." },
+          { type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "npm test" } },
+        ],
+      },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: "1 failing" }] }],
+      },
+      { role: "assistant", content: [{ type: "text", text: "One test fails." }] },
+    ],
   });
   await writeClaudeSessionFixture(claudeConfig, { sessionId: collidingId, cwd: join(root, "work", "space") });
   await writeClaudeSessionFixture(claudeConfig, { sessionId: siblingId, cwd: `${workspace}-sibling` });
@@ -162,6 +177,36 @@ try {
     held: false,
     status: "idle",
   });
+
+  assert.ok(adapter.externalSessions.readRecord);
+  const at = (index: number) => new Date(1_765_000_002_000 + index * 1000).toISOString();
+  const fullRecord = await adapter.externalSessions.readRecord({ providerSessionId: storedSubId, maxEntries: 10 });
+  assert.equal(fullRecord?.providerSessionId, storedSubId);
+  assert.equal(fullRecord?.cwd, join(workspace, "packages", "core"));
+  assert.equal(fullRecord?.title, "Fix the parser");
+  assert.equal(fullRecord?.createdAt, at(0));
+  assert.equal(typeof fullRecord?.updatedAt, "string");
+  assert.equal(fullRecord?.totalEntries, 5);
+  assert.deepEqual(fullRecord?.entries, [
+    { at: at(0), type: "message", role: "user", text: "Fix the parser" },
+    { at: at(1), type: "message", role: "assistant", text: "Looking at the parser." },
+    { at: at(1), type: "tool_call", callId: "toolu_1", name: "Bash", input: { command: "npm test" } },
+    { at: at(2), type: "tool_result", callId: "toolu_1", isError: false, output: "1 failing" },
+    { at: at(3), type: "message", role: "assistant", text: "One test fails." },
+  ]);
+  const recent = await adapter.externalSessions.readRecord({ providerSessionId: storedSubId, maxEntries: 2 });
+  assert.equal(recent?.totalEntries, 5);
+  assert.deepEqual(recent?.entries.map((entry) => entry.type), ["tool_result", "message"]);
+  const titled = await adapter.externalSessions.readRecord({ providerSessionId: storedId, maxEntries: 5 });
+  assert.equal(titled?.title, "stored root");
+  assert.equal(
+    await adapter.externalSessions.readRecord({
+      providerSessionId: "99999999-9999-4999-8999-999999999999",
+      maxEntries: 5,
+    }),
+    undefined,
+  );
+  assert.equal(await adapter.externalSessions.readRecord({ providerSessionId: "../escape", maxEntries: 5 }), undefined);
 
   process.env.CLAUDE_CONFIG_DIR = join(root, "missing-config");
   const withoutStore = new ClaudeExternalProviderSessions(undefined, env);

@@ -12,6 +12,9 @@ import {
   type ExternalProviderSessionHolderInput,
   type ExternalProviderSessionHolderState,
   type ExternalProviderSessionObservation,
+  type ExternalProviderSessionRecord,
+  type ExternalProviderSessionRecordEntry,
+  type ExternalProviderSessionRecordInput,
   type ExternalProviderSessionStatus,
 } from "../external-sessions.js";
 import {
@@ -20,7 +23,7 @@ import {
 } from "../runtime/external-command.js";
 import { asRecord, directString, errorMessage } from "../shared.js";
 import { deliverToClaudeInbox, type ClaudeInboxDeliveryOptions } from "./claude-inbox-delivery.js";
-import { claudeCommandEnvironment } from "./claude.js";
+import { claudeCommandEnvironment, normalizeClaudeStreamRecord } from "./claude.js";
 
 export interface ClaudeActiveSession {
   sessionId: string;
@@ -90,6 +93,32 @@ export class ClaudeExternalProviderSessions implements ExternalProviderSessionCa
     const observed = await this.holderStatus({ providerSessionId: input.providerSessionId, signal: input.signal })
       .catch(() => undefined);
     return { ...result, ...(observed ? { observed } : {}) };
+  }
+
+  async readRecord(input: ExternalProviderSessionRecordInput): Promise<ExternalProviderSessionRecord | undefined> {
+    if (!CLAUDE_SESSION_ID_PATTERN.test(input.providerSessionId)) return undefined;
+    const { getSessionInfo, getSessionMessages } = await import("@anthropic-ai/claude-agent-sdk");
+    const info = await getSessionInfo(input.providerSessionId);
+    if (!info?.cwd) return undefined;
+    const messages = await getSessionMessages(input.providerSessionId);
+    const entries = messages.flatMap((message): ExternalProviderSessionRecordEntry[] => {
+      const record = asRecord(message);
+      if (!record) return [];
+      const at = directString(record.timestamp);
+      return normalizeClaudeStreamRecord(record).map((event) => (at ? { ...event, at } : event));
+    });
+    const createdAt = timestamp(info.createdAt);
+    const updatedAt = timestamp(info.lastModified);
+    const title = info.customTitle || info.summary;
+    return {
+      providerSessionId: info.sessionId,
+      cwd: info.cwd,
+      ...(title ? { title } : {}),
+      ...(createdAt ? { createdAt } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      totalEntries: entries.length,
+      entries: entries.slice(Math.max(0, entries.length - Math.max(0, Math.trunc(input.maxEntries)))),
+    };
   }
 
   private async activeSessions(signal?: AbortSignal): Promise<ClaudeActiveSession[]> {
