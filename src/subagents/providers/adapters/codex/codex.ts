@@ -11,6 +11,7 @@ import {
 import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
 import { asRecord, directString, requireFinalResponse } from "../../shared.js";
 import { CodexExternalProviderSessions } from "./codex-external-sessions.js";
+import type { CodexWriterLockInspector } from "./codex-writer-lock.js";
 
 export class CodexSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "codex" as const;
@@ -19,8 +20,9 @@ export class CodexSubagentAdapter implements SubagentProviderAdapter {
   constructor(
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
+    writerLocks?: CodexWriterLockInspector,
   ) {
-    this.externalSessions = new CodexExternalProviderSessions(runner, env);
+    this.externalSessions = new CodexExternalProviderSessions(runner, env, undefined, writerLocks);
   }
 
   async run(input: SubagentRunInput): Promise<SubagentRunResult> {

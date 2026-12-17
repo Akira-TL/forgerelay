@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
@@ -14,6 +14,11 @@ import {
   codexQueueMessageLimitReason,
 } from "./codex-external-sessions.js";
 import { CodexSubagentAdapter } from "./codex.js";
+import {
+  lockedInodes,
+  systemCodexWriterLockInspector,
+  type CodexWriterLockInspector,
+} from "./codex-writer-lock.js";
 import { createFakeCodex, type FakeCodexThread } from "./test-fixtures/fake-codex.js";
 
 const root = await mkdtemp(join(tmpdir(), "forgerelay-codex-external-"));
@@ -56,7 +61,39 @@ function threads(): FakeCodexThread[] {
 }
 
 const fake = await createFakeCodex(root, { CODEX_HOME: codexHome });
-const sessions = new CodexSubagentAdapter(undefined, fake.env).externalSessions;
+const lockTable: { platform: NodeJS.Platform; content: string | Error; reads: number } = {
+  platform: "darwin",
+  content: "",
+  reads: 0,
+};
+const writerLocks: CodexWriterLockInspector = {
+  get platform() {
+    return lockTable.platform;
+  },
+  readLockTable: async () => {
+    lockTable.reads++;
+    if (lockTable.content instanceof Error) throw lockTable.content;
+    return lockTable.content;
+  },
+  inode: systemCodexWriterLockInspector.inode,
+};
+const sessions = new CodexSubagentAdapter(undefined, fake.env, writerLocks).externalSessions;
+
+async function writerLockFile(threadId: string): Promise<bigint> {
+  const directory = join(codexHome, "thread-writer-locks");
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, `${threadId}.lock`);
+  await writeFile(path, "");
+  return (await stat(path, { bigint: true })).ino;
+}
+
+function flockRecord(inode: bigint, pid = 4242): string {
+  return `1: FLOCK  ADVISORY  WRITE ${pid} 08:30:${inode} 0 EOF`;
+}
+
+function useLockTable(platform: NodeJS.Platform, content: string | Error): void {
+  Object.assign(lockTable, { platform, content, reads: 0 });
+}
 
 test("discover lists Workspace threads with holder state from the local app-server daemon", async () => {
   await fake.setState({ threads: threads(), loaded: [HELD_IDLE, HELD_BUSY, BROKEN] });
@@ -222,5 +259,93 @@ test("messages above the command-line argument limit are unsupported before code
   assert.match(
     codexQueueMessageLimitReason("x".repeat(CODEX_QUEUE_WINDOWS_ARGUMENT_MAX_CHARS), "win32") ?? "",
     /on Windows/,
+  );
+});
+
+test("an unloaded thread whose writer lock is held by another process is held", async () => {
+  await fake.setState({ threads: threads(), loaded: [] });
+  const inode = await writerLockFile(STORED);
+  useLockTable("linux", [
+    "1: POSIX  ADVISORY  WRITE 99 08:30:12 0 EOF",
+    flockRecord(inode),
+    `1: -> FLOCK  ADVISORY  WRITE 4343 08:30:${inode} 0 EOF`,
+  ].join("\n"));
+  assert.deepEqual(await sessions.holderStatus({ providerSessionId: STORED }), {
+    held: true,
+    status: "unknown",
+    providerStatus: "writerLocked",
+  });
+  const discovered = await sessions.discover({ workspaceRoot: workspace });
+  const stored = discovered.find((entry) => entry.providerSessionId === STORED);
+  const late = discovered.find((entry) => entry.providerSessionId === LATE_PAGE);
+  assert.deepEqual([stored?.held, stored?.status, stored?.providerStatus], [true, "unknown", "writerLocked"]);
+  assert.deepEqual([late?.held, late?.status, late?.providerStatus], [false, "idle", "notLoaded"]);
+});
+
+test("an unloaded thread without a held writer lock is not held", async () => {
+  await fake.setState({ threads: threads(), loaded: [] });
+  const inode = await writerLockFile(STORED);
+  useLockTable("linux", `1: FLOCK  ADVISORY  WRITE 4242 08:30:${inode + 1n} 0 EOF\n`);
+  assert.deepEqual(
+    await sessions.holderStatus({ providerSessionId: STORED }),
+    { held: false, status: "idle", providerStatus: "notLoaded" },
+  );
+  assert.equal(lockTable.reads, 1);
+
+  await rm(join(codexHome, "thread-writer-locks", `${STORED}.lock`));
+  useLockTable("linux", new Error("must not be read"));
+  assert.deepEqual(
+    await sessions.holderStatus({ providerSessionId: STORED }),
+    { held: false, status: "idle", providerStatus: "notLoaded" },
+  );
+  assert.equal(lockTable.reads, 0);
+});
+
+test("an unloaded thread whose writer lock cannot be inspected stays undeterminable", async () => {
+  await fake.setState({ threads: threads(), loaded: [] });
+  await writerLockFile(STORED);
+  useLockTable("linux", Object.assign(new Error("EACCES: permission denied, open '/proc/locks'"), { code: "EACCES" }));
+  await assert.rejects(
+    sessions.holderStatus({ providerSessionId: STORED }),
+    (error: unknown) =>
+      error instanceof ExternalProviderSessionHolderUnknownError && /permission denied/.test(error.message),
+  );
+  const [stored] = (await sessions.discover({ workspaceRoot: workspace }))
+    .filter((entry) => entry.providerSessionId === STORED);
+  assert.deepEqual([stored?.held, stored?.status, stored?.providerStatus], [false, "unknown", "notLoaded"]);
+
+  useLockTable("win32", "");
+  await assert.rejects(sessions.holderStatus({ providerSessionId: STORED }), ExternalProviderSessionHolderUnknownError);
+
+  useLockTable("linux", "");
+  const relativeHome = new CodexSubagentAdapter(undefined, { ...fake.env, CODEX_HOME: "relative/home" }, writerLocks)
+    .externalSessions;
+  await assert.rejects(
+    relativeHome.holderStatus({ providerSessionId: STORED }),
+    (error: unknown) => error instanceof ExternalProviderSessionHolderUnknownError && /CODEX_HOME/.test(error.message),
+  );
+
+  let calls = 0;
+  const replaced = new CodexSubagentAdapter(undefined, fake.env, {
+    platform: "linux",
+    readLockTable: async () => "",
+    inode: async () => BigInt(++calls),
+  }).externalSessions;
+  await assert.rejects(
+    replaced.holderStatus({ providerSessionId: STORED }),
+    (error: unknown) => error instanceof ExternalProviderSessionHolderUnknownError && /changed/.test(error.message),
+  );
+  useLockTable("darwin", "");
+});
+
+test("the lock table parser reads the inode of every lock record", () => {
+  assert.deepEqual(
+    [...lockedInodes([
+      "1: FLOCK  ADVISORY  WRITE 2586828 08:30:68443973 0 EOF",
+      "2: OFDLCK ADVISORY  READ  -1 00:05:1024 0 EOF",
+      "2: -> FLOCK  ADVISORY  WRITE 77 fd:01:9 0 EOF",
+      "garbage",
+    ].join("\n"))],
+    [68443973n, 1024n, 9n],
   );
 });

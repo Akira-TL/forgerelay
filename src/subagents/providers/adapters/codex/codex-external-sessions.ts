@@ -22,6 +22,12 @@ import {
   type CodexAppServerOptions,
 } from "./codex-app-server.js";
 import { codexCommandEnvironment } from "./codex.js";
+import {
+  inspectCodexWriterLocks,
+  systemCodexWriterLockInspector,
+  type CodexWriterLockInspector,
+  type CodexWriterLockObservation,
+} from "./codex-writer-lock.js";
 
 export interface CodexThreadSummary {
   id: string;
@@ -50,6 +56,7 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
     private readonly runner: ExternalCommandRunner = runExternalCommand,
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly connect: CodexAppServerConnector = withCodexAppServer,
+    private readonly writerLocks: CodexWriterLockInspector = systemCodexWriterLockInspector,
   ) {}
 
   async discover(input: ExternalProviderSessionDiscoverInput): Promise<ExternalProviderSessionObservation[]> {
@@ -58,24 +65,30 @@ export class CodexExternalProviderSessions implements ExternalProviderSessionCap
       loaded: await loadedThreadIds(client),
       threads: await listThreads(client),
     }));
-    return threads.flatMap((thread): ExternalProviderSessionObservation[] => {
-      if (!roots.some((root) => pathInside(resolve(thread.cwd), root))) return [];
-      return [{
+    const inside = threads.filter((thread) => roots.some((root) => pathInside(resolve(thread.cwd), root)));
+    const unloaded = inside.filter((thread) => thread.status.type === "notLoaded" && !loaded.has(thread.id));
+    const locks = await inspectCodexWriterLocks(this.env, unloaded.map((thread) => thread.id), this.writerLocks);
+    return inside.map((thread): ExternalProviderSessionObservation => {
+      const lock = locks.get(thread.id);
+      return {
         providerSessionId: thread.id,
         cwd: thread.cwd,
-        ...holderState(thread.status, loaded.has(thread.id)),
+        ...(lock ? writerLockHolderState(lock) : holderState(thread.status, loaded.has(thread.id))),
         ...(thread.name ? { name: thread.name } : {}),
         ...(thread.createdAt ? { startedAt: thread.createdAt } : {}),
-      }];
+      };
     });
   }
 
   async holderStatus(input: ExternalProviderSessionHolderInput): Promise<ExternalProviderSessionHolderState> {
     const state = await this.daemonHolderStatus(input);
     if (state.held) return state;
+    const locks = await inspectCodexWriterLocks(this.env, [input.providerSessionId], this.writerLocks);
+    const lock = locks.get(input.providerSessionId)!;
+    if (lock.state !== "unknown") return writerLockHolderState(lock);
     throw new ExternalProviderSessionHolderUnknownError(
-      `Codex thread ${input.providerSessionId} is not loaded by the local Codex app-server daemon; `
-        + "threads held by --no-daemon sessions, editor extensions, or codex exec cannot be detected.",
+      `Codex thread ${input.providerSessionId} is not loaded by the local Codex app-server daemon, and whether `
+        + `another Codex process holds its thread writer lock cannot be determined: ${lock.reason}`,
     );
   }
 
@@ -239,6 +252,12 @@ function parseThreadStatus(value: unknown): CodexThreadStatus | undefined {
     ? record.activeFlags.filter((flag): flag is string => typeof flag === "string")
     : [];
   return { type, activeFlags };
+}
+
+export function writerLockHolderState(lock: CodexWriterLockObservation): ExternalProviderSessionHolderState {
+  if (lock.state === "held") return { held: true, status: "unknown", providerStatus: "writerLocked" };
+  if (lock.state === "free") return { held: false, status: "idle", providerStatus: "notLoaded" };
+  return { held: false, status: "unknown", providerStatus: "notLoaded" };
 }
 
 export function holderState(status: CodexThreadStatus, loaded: boolean): ExternalProviderSessionHolderState {

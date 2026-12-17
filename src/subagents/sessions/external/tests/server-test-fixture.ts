@@ -17,6 +17,7 @@ import { createReviewCheckpointManager } from "../../../../workspaces/review/rev
 import { SqliteWorkspaceStore } from "../../../../workspaces/state/workspace-store.js";
 import { WorkspaceRegistry } from "../../../../workspaces.js";
 import type { ExternalProviderSessionPort } from "../external-sessions.js";
+import type { SubagentProviderRunner } from "../../execution.js";
 
 export interface ExternalSessionServerFixture {
   client: Client;
@@ -32,6 +33,9 @@ export async function externalSessionServerFixture(
   t: TestContext,
   externalProviderSessions: Record<string, string> | undefined,
   port: ExternalProviderSessionPort,
+  providerRunner: SubagentProviderRunner = async () => {
+    throw new Error("External Provider Session operations must not start a Subagent Run.");
+  },
 ): Promise<ExternalSessionServerFixture> {
   const root = await mkdtemp(join(tmpdir(), "forgerelay-external-session-test-"));
   const project = join(root, "project");
@@ -81,9 +85,7 @@ export async function externalSessionServerFixture(
     activityQueries,
     {
       externalProviderSessionPort: port,
-      subagentProviderRunner: async () => {
-        throw new Error("External Provider Session operations must not start a Subagent Run.");
-      },
+      subagentProviderRunner: providerRunner,
     },
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
