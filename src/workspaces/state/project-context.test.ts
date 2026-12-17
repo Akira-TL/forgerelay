@@ -297,3 +297,19 @@ async function createGitProject(path: string): Promise<void> {
 async function git(cwd: string, args: string[]): Promise<void> {
   await execFileAsync("git", args, { cwd });
 }
+
+test("non-Git Project identity resolves when Git reports errors in a non-English locale", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "forgerelay-project-identity-locale-"));
+  const project = join(root, "project");
+  const previousLcAll = process.env.LC_ALL;
+  t.after(async () => {
+    if (previousLcAll === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = previousLcAll;
+    await rm(root, { recursive: true, force: true });
+  });
+
+  await mkdir(project);
+  process.env.LC_ALL = "zh_CN.UTF-8";
+  const resolved = await new ProjectContextResolver(join(root, "config")).resolve(project);
+  assert.equal(resolved.kind, "non-git");
+});

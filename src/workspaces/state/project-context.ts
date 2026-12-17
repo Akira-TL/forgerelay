@@ -135,8 +135,8 @@ export class ProjectContextResolver {
 async function resolveGitProject(workspaceRoot: string): Promise<GitProjectLocation | undefined> {
   try {
     const [{ stdout: rootOutput }, { stdout: commonDirOutput }] = await Promise.all([
-      execFileAsync("git", ["rev-parse", "--show-toplevel"], { cwd: workspaceRoot }),
-      execFileAsync("git", ["rev-parse", "--git-common-dir"], { cwd: workspaceRoot }),
+      execFileAsync("git", ["rev-parse", "--show-toplevel"], { cwd: workspaceRoot, env: gitMessageEnv() }),
+      execFileAsync("git", ["rev-parse", "--git-common-dir"], { cwd: workspaceRoot, env: gitMessageEnv() }),
     ]);
     const rawProjectRoot = rootOutput.trim();
     const rawCommonDir = commonDirOutput.trim();
@@ -275,6 +275,10 @@ async function isGitMetadataMarker(path: string): Promise<boolean> {
   }
 
   return false;
+}
+
+function gitMessageEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: "C" };
 }
 
 function isGitRepositoryMiss(error: unknown): boolean {
