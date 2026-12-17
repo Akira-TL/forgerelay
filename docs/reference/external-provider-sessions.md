@@ -162,3 +162,14 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
   - 列表命令失败或输出不是 JSON 数组时作为普通错误返回，不归为持有状态无法判定。
 - **续接。** 一旦持有状态可以可靠判定，已绑定 Session 的续接沿用现有的 `opencode run --session` 路径，无需改动核心。
 - **不提供的部分。** 不声明 `deliver`：规格第一期不支持向被持有的 OpenCode 会话投递，而 `opencode run --attach <url>` 需要知道持有进程的 server 地址，同样无法可靠取得；核心因此返回 `subagent.external_session_unsupported`。做不到的部分不声明，而不是声明后返回 `unsupported` 结果：核心在访问级别和目标判定之前就如实报告；若声明 `deliver`，核心会先执行发现，因持有状态无法判定而得到 `holder_unknown`，掩盖“不支持投递”这一事实。也不声明 `readRecord` 与 `stop`，不在本期范围内。
+
+## ACP 类提供方（Cursor、Copilot）
+
+Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声明 `externalSessions`，`discover`、`read`、`deliver`、`bind` 都返回 `subagent.external_session_unsupported`。依据：
+
+- ACP 只有 Agent 自愿声明的会话能力：`session/list`（`sessionCapabilities.list`）、`session/load`（`loadSession`）与 `session/resume`（`sessionCapabilities.resume`）。ForgeRelay 使用的 `@agentclientprotocol/sdk` 1.1.0 支持这些方法，但本机没有安装 `cursor-agent` 与 `copilot`，无法确认它们是否声明这些能力、列表是否包含 ACP 之外创建的会话及其工作目录。
+- 即使能列出会话，ACP 也不提供持有状态：协议没有规定多个 Client 同时附着同一会话的行为，ForgeRelay 启动的 Agent 进程无法得知编辑器或终端中的另一个 Client 是否正打开该会话。
+- 现有适配器每次都新建 ACP 会话，`src/subagents/providers/continuation.ts` 把两者标为不支持续接，绑定后也无法沿用现有路径续接。
+
+在这三点都有可靠手段之前，不为凑功能伪造列表或持有状态。
+

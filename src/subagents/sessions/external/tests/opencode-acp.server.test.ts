@@ -134,3 +134,23 @@ test("OpenCode delivery is unsupported", async (t) => {
   assert.equal(errorCode(delivered), "subagent.external_session_unsupported");
   assert.match(text(delivered), /opencode does not support External Provider Session deliver/);
 });
+
+test("ACP-family providers report every External Provider Session operation as unsupported", async (t) => {
+  const context = await externalSessionServerFixture(
+    t,
+    { cursor: "write", copilot: "write" },
+    (provider) => createSubagentProviderAdapter(provider).externalSessions,
+  );
+  const workspaceId = await openFixtureWorkspace(context);
+  for (const provider of ["cursor", "copilot"]) {
+    for (const operation of [
+      { operation: "discover", provider },
+      { operation: "read", provider, providerSessionId: "acp-session" },
+      { operation: "deliver", provider, providerSessionId: "acp-session", message: "status?" },
+      { operation: "bind", provider, providerSessionId: "acp-session" },
+    ]) {
+      const result = await runSessionOperation(context.client, workspaceId, operation);
+      assert.equal(errorCode(result), "subagent.external_session_unsupported", `${provider} ${operation.operation}`);
+    }
+  }
+});
