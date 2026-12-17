@@ -1,10 +1,10 @@
 # Host 可以控制非 ForgeRelay 创建的 provider 会话
 
-状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，默认开关、消息帧格式与依赖已由用户确认（2026-12-17），概念命名确认后进入实现。
+状态：已接受方向；调研已完成（`docs/research/2026-12-external-provider-sessions.md`），“调研结论”中的决定已据此确定，默认开关、消息帧格式与依赖已由用户确认（2026-12-17），概念命名定为 External Provider Session；全部决定已确认，可以进入实现。
 
 ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 coding runtime 会话，例如用户在终端或 Claude 桌面端开着的 Claude Code 会话。控制包括：列出会话及其状态、读取会话内容、向会话发送消息并取得回复、停止会话中正在进行的执行。典型用途是让 Host 代替用户照看、推动或收尾若干已有会话，而不只是委派全新的 Subagent。
 
-这个决定扩展了 `CONTEXT.md` 中 Subagent 与 Subagent Session 的含义：Subagent Session 不再只能由 ForgeRelay 的 `start` 产生，也可以对应一个先于 ForgeRelay 存在、由用户或其他程序创建的 provider 会话。外部会话的正式名称、它与 Subagent Session 的对应方式，在调研完成并经用户确认后写入 `CONTEXT.md`；在此之前文档只使用描述性说法。
+这个决定扩展了 `CONTEXT.md` 中 Subagent 与 Subagent Session 的含义：Subagent Session 不再只能由 ForgeRelay 的 `start` 产生，也可以对应一个先于 ForgeRelay 存在、由用户或其他程序创建的 provider 会话。这类会话在 `CONTEXT.md` 中定名为 External Provider Session（外部 provider 会话）：未被其他进程持有时可以绑定为 Subagent Session；被持有时 ForgeRelay 只能投递消息和读取状态与记录。
 
 ## 已确定的边界
 
@@ -30,10 +30,6 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 6. **默认关闭，按 provider 分两级开启。** 外部会话控制按 provider 在配置中开启，默认关闭；分“只读”（发现、读取状态与记录）与“写入”（投递、续接、停止）两级，写入级包含只读级。开启即视为用户确认风险，之后不逐次审批。provider 自身的入站控制（如 Claude Code 的 `crossSessionInbound`、`dialogExpiry`）照常生效。
 7. **接受 Claude 消息帧格式依赖，并做版本门控。** 向 Claude 会话收件套接字投递时，使用调研得到的消息行格式。只在会话声明的 `peerProtocol` 属于 adapter 已验证的版本时投递，其他版本明确返回不支持；集成测试覆盖该格式。
 8. **引入 `@anthropic-ai/claude-agent-sdk` 读取 Claude 会话记录。** 依赖只在 Claude adapter 中使用，不进入核心领域模型。
-
-## 待用户裁定
-
-- **概念命名：** “被持有的外部会话”在 `CONTEXT.md` 中的正式名称，以及它与 Subagent Session 的关系。
 
 ## 调研计划
 
@@ -90,6 +86,6 @@ ForgeRelay 允许 Host 发现并控制不是由 ForgeRelay 创建的本机 codin
 ## Considered Options
 
 - 没有把外部会话控制限定为只读观察，因为用户的使用场景明确需要发送消息和停止执行。
-- 没有为外部会话建立与 Subagent Session 平行的新领域对象和独立生命周期，倾向于复用 Subagent Session 的占用、投递与审计机制；最终对应方式由 R4 确定。
+- 没有为外部会话建立与 Subagent Session 平行的新领域对象和独立生命周期，未被持有时复用 Subagent Session 的生命周期，被持有时只作为投递对象（见“调研结论”第 1 条）。
 - 没有允许在会话被其他进程占用时并发发送或自动派生副本，因为这会让会话历史分叉，Host 看到的结果与用户界面中的会话不一致。
 - 没有在调研前决定是否使用 Claude Code 的私有消息通道，因为它涉及读取凭据和依赖无公开承诺的协议，需要 R2 的证据。

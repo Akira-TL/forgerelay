@@ -110,8 +110,10 @@ A persistent ForgeRelay identity for one provider-backed Subagent continuation,
 bound to the actual Workspace and Execution ForgeRelay that own its execution.
 A Subagent Session may receive multiple delegated prompts sequentially, with at
 most one active execution at a time. Its Workspace ownership and effective
-provider/profile configuration remain stable for the Session's lifetime. It is
-not a Host conversation, Activity, Task, or long-term memory record.
+provider/profile configuration remain stable for the Session's lifetime. A
+Session is created by `start`, or by binding an External Provider Session that no
+other process holds. It is not a Host conversation, Activity, Task, or long-term
+memory record.
 _Avoid_: Provider session, Host Turn, Task, conversation
 
 **Subagent Run**:
@@ -120,6 +122,16 @@ has its own identity and lifecycle and may succeed, fail, be cancelled, or be
 interrupted without terminating the Session. A Run may be observed by an
 Activity, but the Run and Activity are distinct concepts.
 _Avoid_: Subagent Session, Activity, Task, provider session
+
+**External Provider Session**:
+A provider-persisted session that ForgeRelay did not create, such as a Claude Code
+conversation or a Codex thread, whose working directory lies within the current
+Workspace. While no other process holds it, it may be bound to a Subagent Session
+and then continues through the Subagent Session lifecycle. While another process
+holds it, ForgeRelay may only deliver messages to it and read its status and
+record; such deliveries are not Subagent Runs. Held or not held is re-evaluated on
+every operation. See ADR-0010.
+_Avoid_: Subagent Session, Host conversation, peer session, provider-internal session object
 
 **Review checkpoint**:
 Stored Git-backed state representing a coherent review baseline for workspace
