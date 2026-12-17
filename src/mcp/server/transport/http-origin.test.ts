@@ -160,3 +160,32 @@ test("local-only MCP keeps localhost browser origins compatible", async () => {
     assert.match(body, /Missing Authorization header/);
   });
 });
+
+async function postMcpBody(endpoint: string, body: string): Promise<{ body: string; response: Response }> {
+  const response = await fetch(`${endpoint}/mcp`, {
+    method: "POST",
+    headers: {
+      host: "localhost",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body,
+  });
+  return { response, body: await response.text() };
+}
+
+function paddedInitializeBody(paddingBytes: number): string {
+  const parsed = JSON.parse(initializeBody) as Record<string, unknown>;
+  return JSON.stringify({ ...parsed, padding: "x".repeat(paddingBytes) });
+}
+
+test("MCP accepts JSON bodies larger than the Express default up to the MCP message limit", async () => {
+  await withTestServer(undefined, async (endpoint) => {
+    const large = await postMcpBody(endpoint, paddedInitializeBody(120 * 1024));
+    assert.equal(large.response.status, 401, large.body);
+    assert.match(large.body, /Missing Authorization header/);
+
+    const oversized = await postMcpBody(endpoint, paddedInitializeBody(5 * 1024 * 1024));
+    assert.equal(oversized.response.status, 413, oversized.body);
+  });
+});

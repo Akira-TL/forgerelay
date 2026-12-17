@@ -51,6 +51,7 @@ type Transport = NodeStreamableHTTPServerTransport;
 const MCP_TRANSPORT_IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1_000;
 const MAX_MCP_TRANSPORT_SESSIONS = 64;
 const MCP_TRANSPORT_CLEANUP_INTERVAL_MS = 5 * 60 * 1_000;
+const MCP_JSON_BODY_LIMIT = "4mb";
 
 export interface RunningServer {
   app: ReturnType<typeof express>;
@@ -98,7 +99,7 @@ export function createHttpServer(
     ...routeBaseUrls.map((baseUrl) => baseUrl.hostname),
   ]));
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: MCP_JSON_BODY_LIMIT }));
   if (allowedHosts) {
     app.use(hostHeaderValidation(allowedHosts));
   } else if (["127.0.0.1", "localhost", "::1"].includes(config.host)) {
