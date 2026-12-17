@@ -12,6 +12,7 @@ import {
 } from "../providers/external-sessions.js";
 import type { ExternalProviderSessionOperationInput } from "./external-session-schema.js";
 import { deliverExternalProviderSessionMessage } from "./external/deliver.js";
+import { bindExternalProviderSession, type ExternalProviderSessionGate } from "./external/binding.js";
 
 export type ExternalProviderSessionPort = (
   provider: SubagentProvider,
@@ -19,6 +20,7 @@ export type ExternalProviderSessionPort = (
 
 export interface ExternalProviderSessionScope {
   workspaceRoot: string;
+  workspaceId?: string;
 }
 
 type RequiredAccess = Exclude<ExternalProviderSessionAccess, "off">;
@@ -31,7 +33,7 @@ const ACCESS_RANK: Readonly<Record<ExternalProviderSessionAccess, number>> = {
 
 export class ExternalProviderSessionOperations {
   constructor(
-    private readonly config: Pick<ServerConfig, "externalProviderSessions">,
+    private readonly config: ServerConfig,
     private readonly port?: ExternalProviderSessionPort,
   ) {}
 
@@ -48,7 +50,20 @@ export class ExternalProviderSessionOperations {
           capability: await this.capability(input.provider),
           requireWriteAccess: () => this.requireAccess(input.provider, "write", "deliver"),
         });
+      case "bind":
+        return bindExternalProviderSession(input, scope, this.config, this.gate());
     }
+  }
+
+  gate(): ExternalProviderSessionGate {
+    return {
+      capability: (provider) => this.capability(provider),
+      requireAccess: (provider, required, operation) => this.requireAccess(provider, required, operation),
+      unsupported,
+      withHolderErrors,
+      insideWorkspace: async (cwd, workspaceRoot) =>
+        isPathInsideRoot(await canonicalPath(cwd), await canonicalPath(workspaceRoot)),
+    };
   }
 
   private async discover(

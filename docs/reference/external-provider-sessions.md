@@ -12,7 +12,8 @@
 | `src/subagents/sessions/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
 | `src/subagents/sessions/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
 | `src/subagents/sessions/external/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
-| `src/subagents/sessions/capability.ts` | 只做分发：外部会话操作交给上面的核心模块。 |
+| `src/subagents/sessions/external/binding.ts` | 绑定操作，以及已绑定 Subagent Session 续接前的持有状态复查。 |
+| `src/subagents/sessions/capability.ts` | 外部会话操作交给上面的核心模块；`resume` 前对已绑定的 Session 调用持有状态复查。 |
 | `src/subagents/sessions/mcp/audit.ts` | 外部会话操作的 Activity 审计摘要。 |
 
 核心模块不出现提供方名称、命令或文件格式；提供方机制只在适配器中。新增外部会话操作时，在 schema 模块加输入、在核心模块加处理，`capability.ts` 与 `capability-registry.ts` 无需再改。
@@ -22,7 +23,7 @@
 `SubagentProviderAdapter.externalSessions` 是可选的 `ExternalProviderSessionCapability`，其中五个部分分别可选：
 
 - `discover`：列出与给定 Workspace 相关的会话，返回每个会话的提供方会话 ID、工作目录、名称、持有状态与忙闲状态；
-- `holderStatus`：判定单个会话当前是否被持有、是否忙；
+- `holderStatus`：判定单个会话当前是否被持有、是否忙；绑定与已绑定 Session 的续接都依赖它；
 - `deliver`：向被持有的会话投递一条消息，返回 `delivered`、`held`、`refused` 或 `unsupported`，可附提供方原因与投递后观察到的持有状态；
 - `readRecord`、`stop`：留给后续议题实现。
 
@@ -54,6 +55,33 @@
 投递只是发送：不创建 Subagent Session，不创建 Subagent Run，结果中没有 Session 或 Run ID。对未被持有的会话不提供投递，也不以续接作为退路；ForgeRelay 不重试被扣留或被拒绝的消息。
 
 每次调用（包括被拒绝的调用）记为一条 `capability` Activity。请求摘要含 `operation`、`provider`、`providerSessionId` 与 `messageLength`，不含消息正文；结果摘要含 `outcome`、`reason` 与观察到的 `held`、`status`。
+
+## 绑定操作
+
+`bind` 需要 `provider` 与 `providerSessionId`，可选 `target`、`model`、`thinking`。依次判定：
+
+1. 适配器同时提供 `discover` 与 `holderStatus`，否则 `subagent.external_session_unsupported`；
+2. 访问级别为 `write`，否则 `subagent.external_session_disabled`；
+3. 提供方支持续接，否则 `subagent.continuation_unsupported`；
+4. `target`（默认取 provider 名）解析到的 profile 或 provider 与 `provider` 一致，否则 `invalid_arguments`；
+5. 没有任何 Subagent Session 已经以同一提供方和同一外部 ID 作为 `providerSessionId`（跨 Workspace 也算），否则 `subagent.external_session_already_bound`。这同样阻止把 ForgeRelay 自己 `start` 产生的提供方会话再绑定一次；
+6. 通过 `discover` 找到该会话，且其工作目录按发现操作的规则位于当前 Workspace 内，否则 `subagent.external_session_not_found`；
+7. 发现结果与 `holderStatus` 都显示未被持有，否则 `subagent.external_session_held`；适配器无法判定时 `subagent.external_session_holder_unknown`。
+
+全部满足后创建 idle 的 Subagent Session：`providerSessionId` 为外部 ID，`profileName`、`provider`、`model`、`thinking` 取自解析结果并在此后保持不变。绑定不启动 Subagent Run，也不注入 profile body：外部会话已有自己的上下文，`resume` 本来就不重新注入 profile body。
+
+Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记“由绑定产生”，公开结果中以 `externalProviderSessionId` 字段体现。持有状态不写入记录。
+
+## 已绑定 Session 的生命周期
+
+- `resume`：只在 Session 由绑定产生且没有 active Run 时复查。复查要求访问级别仍为 `write`、适配器提供 `holderStatus`，再向适配器取得当前持有状态；被持有返回 `subagent.external_session_held`，无法判定返回 `subagent.external_session_holder_unknown`，两者都不创建 Run、不改动 Session。有 active Run 时照旧返回 `subagent.busy`，不做持有判定，因为此时持有者可能正是 ForgeRelay 自己的执行。`start` 产生的 Session 不做复查。
+- 执行：沿用普通 Subagent Run 的执行路径，提供方续接参数与权限由 ForgeRelay 的适配器与 profile 决定。提供方返回的会话 ID 与外部 ID 不同时，视为提供方派生了副本：该 Run 记为 `failed`，Session 的 `providerSessionId` 保持外部 ID 不变。
+- `status`、`list`、`stop`：与普通 Session 相同；`stop` 只取消 ForgeRelay 自己的 active Run。
+- `delete`：只删除 ForgeRelay 的 Session 记录与未领取的交付，不调用适配器，不触碰提供方的会话与记录；删除后可以再次绑定。
+
+## 审计
+
+`bind` 与各类拒绝都作为 `capability` Activity 记录：请求摘要含 `operation`、`provider`、`providerSessionId`；成功结果记录提供方、外部 ID 与 Session 摘要；拒绝记录错误码与错误信息。已绑定 Session 的 `resume` 拒绝同样以错误码出现在该次调用的 Activity 中。
 
 ## Claude Code
 

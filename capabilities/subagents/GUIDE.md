@@ -22,7 +22,7 @@ name = subagent.session
 action = run
 ```
 
-当前支持九个 operation：
+当前支持十个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
@@ -31,6 +31,7 @@ action = run
 - `stop`：取消当前 active Run，但保留 Session；
 - `delete`：显式删除 idle Session 的 ForgeRelay coordination state；
 - `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）；
+- `bind`：把一个未被其他进程持有的 External Provider Session 绑定为新的 Subagent Session；
 - `events`：按游标读取 active Run 或 latest Run 的归一化事件；
 - `deliver`：向一个被其他进程持有的 External Provider Session 投递一条消息。
 
@@ -186,6 +187,36 @@ External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创�
 - `subagent.external_session_not_found`：当前 Workspace 内没有这个会话。
 - `subagent.external_session_not_held`：没有进程持有该会话。投递只面向被持有的会话，ForgeRelay 不会为投递而续接它。
 - `subagent.external_session_holder_unknown`：无法判定持有状态，本次投递被拒绝。
+
+## bind：绑定未被持有的外部会话
+
+需要 `externalProviderSessions.<provider>` 为 `write`。
+
+```json
+{
+  "operation": "bind",
+  "provider": "claude",
+  "providerSessionId": "<discover 返回的 providerSessionId>",
+  "target": "reviewer"
+}
+```
+
+`target` 可省略，省略时等同于把 provider 名作为 `target`；给出 profile 时，该 profile 的 provider 必须与 `provider` 一致。也可以像 `start` 一样给出 `model` / `thinking`。
+
+`bind` 只创建 Subagent Session，不启动 Subagent Run，也不注入 profile body。返回的 `session` 处于 `idle`，带有 `externalProviderSessionId`；之后用普通的 `resume`、`status`、`stop`、`delete`、`list` 操作它。绑定时确定的 provider/profile/model/thinking 在整个 Session 生命周期中保持不变，每次执行都使用 ForgeRelay profile 的权限，不继承外部会话原来的权限模式。
+
+对已绑定 Session 的 `resume`：ForgeRelay 在启动前重新判定持有状态。会话已被其他进程打开时返回 `subagent.external_session_held`，不启动任何执行；这与 `subagent.busy`（ForgeRelay 自己的 Run 仍在执行）是两种情况。之后可在对方释放后再次 `resume`。`start` 创建的 Session 不做这项判定。
+
+`delete` 已绑定的 Session 只删除 ForgeRelay 的记录，provider 自己的会话与记录保持不变，之后可以重新 `bind`。
+
+错误（另见 discover 的错误说明）：
+
+- `subagent.external_session_disabled`：设置不是 `write`（`bind`，以及已绑定 Session 的 `resume`）。
+- `subagent.external_session_not_found`：当前 Workspace 内找不到该会话。
+- `subagent.external_session_held`：会话正被其他进程持有，绑定或续接被拒绝。
+- `subagent.external_session_holder_unknown`：无法判定持有状态，操作被拒绝。
+- `subagent.external_session_already_bound`：该会话已经绑定为某个 Subagent Session；同一 Workspace 内会给出该 Session ID。
+- `subagent.continuation_unsupported`：该 provider 不支持续接，因而不能绑定。
 
 ## 后台完成与结果交付
 

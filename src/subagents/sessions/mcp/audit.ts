@@ -38,6 +38,9 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
         ? { providerSessionId: argumentsValue.providerSessionId }
         : {}),
       ...(typeof argumentsValue.sessionId === "string" ? { sessionId: argumentsValue.sessionId } : {}),
+      ...(typeof argumentsValue.providerSessionId === "string"
+        ? { providerSessionId: argumentsValue.providerSessionId }
+        : {}),
       ...(typeof argumentsValue.model === "string" ? { model: argumentsValue.model } : {}),
       ...(typeof argumentsValue.thinking === "string" ? { thinking: argumentsValue.thinking } : {}),
       ...(typeof argumentsValue.prompt === "string" ? { promptLength: argumentsValue.prompt.length } : {}),
@@ -151,6 +154,10 @@ function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Rec
   if (result.operation === "discover") return summarizeExternalProviderSessionDiscovery(result);
   if (result.operation === "deliver") return summarizeExternalProviderSessionDelivery(result);
   const summary: Record<string, unknown> = { operation: result.operation };
+  if (result.operation === "bind") {
+    summary.provider = result.provider;
+    summary.providerSessionId = result.providerSessionId;
+  }
   const session = isAuditRecord(result.session) ? result.session : undefined;
   if (session) {
     summary.session = {

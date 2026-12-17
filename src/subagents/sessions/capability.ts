@@ -13,6 +13,7 @@ import { subagentProviderContinuationSupported } from "../providers/continuation
 import { SubagentDeliveryMailbox, type SubagentDelivery } from "./delivery-mailbox.js";
 import { isExternalProviderSessionOperation } from "./external-session-schema.js";
 import { ExternalProviderSessionOperations, type ExternalProviderSessionPort } from "./external-sessions.js";
+import { assertBoundExternalProviderSessionNotHeld } from "./external/binding.js";
 import {
   executeSubagentRun,
   type SubagentProviderRunner,
@@ -70,7 +71,12 @@ export class SubagentSessionCapability {
       );
     }
     if (isExternalProviderSessionOperation(input)) {
-      return { value: await this.externalSessions.run(input, { workspaceRoot: context.workspaceRoot }) };
+      return {
+        value: await this.externalSessions.run(input, {
+          workspaceRoot: context.workspaceRoot,
+          workspaceId: context.workspaceId,
+        }),
+      };
     }
     const manager = new SubagentSessionManager(this.config, {
       launch: (request) => this.launch(request),
@@ -101,6 +107,8 @@ export class SubagentSessionCapability {
           };
         }
         case "resume": {
+          const bound = manager.get(input.sessionId, { workspaceId: context.workspaceId });
+          if (bound) await assertBoundExternalProviderSessionNotHeld(bound, this.externalSessions.gate());
           const resumed = manager.resume({
             sessionId: input.sessionId,
             prompt: input.prompt,
@@ -359,6 +367,7 @@ function publicSession(session: SubagentSession): Record<string, unknown> {
     provider: session.provider,
     continuationSupported,
     resumable: continuationSupported && session.status === "idle" && Boolean(session.providerSessionId),
+    ...(session.externalProviderSession ? { externalProviderSessionId: session.providerSessionId } : {}),
     ...(session.model ? { model: session.model } : {}),
     ...(session.thinking ? { thinking: session.thinking } : {}),
     ...(session.activeRun ? { activeRun: publicRun(session.activeRun) } : {}),
@@ -377,6 +386,7 @@ function publicSessionSummary(session: SubagentSession): Record<string, unknown>
     provider: session.provider,
     continuationSupported,
     resumable: continuationSupported && session.status === "idle" && Boolean(session.providerSessionId),
+    ...(session.externalProviderSession ? { externalProviderSessionId: session.providerSessionId } : {}),
     ...(session.model ? { model: session.model } : {}),
     ...(session.thinking ? { thinking: session.thinking } : {}),
     ...(session.activeRun ? { activeRunId: session.activeRun.id } : {}),
