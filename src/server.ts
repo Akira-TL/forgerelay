@@ -96,7 +96,9 @@ export function createMcpServer(
   const compositeWorkspaces = options.compositeWorkspaces
     ?? new CompositeWorkspaceRegistry(config.stateDir);
   const workspaceTasks = new WorkspaceTaskStore(config.stateDir);
-  const workspaceCheckpoints = new WorkspaceCheckpointStore(config.stateDir);
+  const workspaceCheckpoints = new WorkspaceCheckpointStore(config.stateDir, {
+    currentTurnSequence: () => activityQueries.currentTurnSequence(),
+  });
   const taskReminders = options.taskReminders
     ?? new WorkspaceTaskReminderTracker(config.taskReminderInterval, workspaceTasks);
   const compositeTaskGuides = loadCapabilityGuides(config).filter((guide) => guide.name === "workspace-tasks");

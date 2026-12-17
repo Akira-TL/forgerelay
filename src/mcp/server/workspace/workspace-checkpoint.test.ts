@@ -88,7 +88,7 @@ test("workspace.checkpoint creates an immutable Git-visible snapshot without mut
     checkpoint,
   );
 
-  const restartedStore = new WorkspaceCheckpointStore(context.stateDir);
+  const restartedStore = new WorkspaceCheckpointStore(context.stateDir, { currentTurnSequence: () => 0 });
   const afterStoreRestart = await restartedStore.inspect(workspaceId, context.project, checkpointId);
   assert.equal(afterStoreRestart.checkpoint.commit, snapshotCommit);
 

@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import * as z from "zod/v4";
 import { getGitEligibility, git, safeWorkspaceRefSegment } from "../git/git.js";
 
-const CHECKPOINT_STATE_VERSION = 1 as const;
+const LEGACY_CHECKPOINT_STATE_VERSION = 1 as const;
+const CHECKPOINT_STATE_VERSION = 2 as const;
 const CHECKPOINT_REF_PREFIX = "refs/forgerelay/checkpoints";
 const MAX_CHECKPOINTS = 500;
 const MAX_CHECKPOINT_NAME_LENGTH = 120;
@@ -60,11 +61,20 @@ export interface WorkspaceCheckpointRestoreResult {
   stagingStateRestored: false;
 }
 
+export interface WorkspaceCheckpointStoreOptions {
+  currentTurnSequence: () => number;
+  now?: () => Date;
+}
+
+interface PersistedWorkspaceCheckpoint extends WorkspaceCheckpoint {
+  turnAnchor?: number;
+}
+
 interface PersistedWorkspaceCheckpointState {
   version: typeof CHECKPOINT_STATE_VERSION;
   revision: number;
   gitCommonDir: string;
-  checkpoints: WorkspaceCheckpoint[];
+  checkpoints: PersistedWorkspaceCheckpoint[];
 }
 
 const checkpointSchema = z.object({
@@ -80,12 +90,24 @@ const checkpointSchema = z.object({
   }).strict(),
 }).strict();
 
-const checkpointStateSchema = z.object({
-  version: z.literal(CHECKPOINT_STATE_VERSION),
-  revision: z.number().int().nonnegative(),
-  gitCommonDir: z.string().min(1),
-  checkpoints: z.array(checkpointSchema).max(MAX_CHECKPOINTS),
-}).strict().superRefine((state, context) => {
+const persistedCheckpointSchema = checkpointSchema.extend({
+  turnAnchor: z.number().int().nonnegative().optional(),
+}).strict();
+
+const checkpointStateSchema = z.discriminatedUnion("version", [
+  z.object({
+    version: z.literal(LEGACY_CHECKPOINT_STATE_VERSION),
+    revision: z.number().int().nonnegative(),
+    gitCommonDir: z.string().min(1),
+    checkpoints: z.array(checkpointSchema).max(MAX_CHECKPOINTS),
+  }).strict(),
+  z.object({
+    version: z.literal(CHECKPOINT_STATE_VERSION),
+    revision: z.number().int().nonnegative(),
+    gitCommonDir: z.string().min(1),
+    checkpoints: z.array(persistedCheckpointSchema).max(MAX_CHECKPOINTS),
+  }).strict(),
+]).superRefine((state, context) => {
   const ids = new Set<string>();
   for (const [index, checkpoint] of state.checkpoints.entries()) {
     if (ids.has(checkpoint.id)) {
@@ -101,11 +123,16 @@ const checkpointStateSchema = z.object({
 
 export class WorkspaceCheckpointStore {
   private readonly mutationChains = new Map<string, Promise<unknown>>();
+  private readonly currentTurnSequence: () => number;
+  private readonly now: () => Date;
 
   constructor(
     private readonly stateDir: string,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: WorkspaceCheckpointStoreOptions,
+  ) {
+    this.currentTurnSequence = options.currentTurnSequence;
+    this.now = options.now ?? (() => new Date());
+  }
 
   async create(workspaceId: string, workspaceRoot: string, name: string): Promise<WorkspaceCheckpoint> {
     const id = normalizeWorkspaceId(workspaceId);
@@ -121,10 +148,11 @@ export class WorkspaceCheckpointStore {
       const checkpointId = `cp_${randomBytes(5).toString("hex")}`;
       const ref = checkpointRef(id, checkpointId);
       const snapshot = await createWorkingTreeSnapshot(repository.gitRoot);
-      const checkpoint: WorkspaceCheckpoint = {
+      const checkpoint: PersistedWorkspaceCheckpoint = {
         id: checkpointId,
         name: checkpointName,
         createdAt: this.now().toISOString(),
+        turnAnchor: this.currentTurnSequence(),
         commit: snapshot.commit,
         baseHead: snapshot.baseHead,
         summary: snapshot.summary,
@@ -142,7 +170,7 @@ export class WorkspaceCheckpointStore {
         await deleteRef(repository.gitCommonDir, ref, checkpoint.commit).catch(() => undefined);
         throw error;
       }
-      return { ...checkpoint, summary: { ...checkpoint.summary } };
+      return cloneCheckpoint(checkpoint);
     });
   }
 
@@ -174,7 +202,12 @@ export class WorkspaceCheckpointStore {
   async latest(
     workspaceId: string,
     workspaceRoot: string,
-  ): Promise<{ workspaceId: string; checkpoint?: WorkspaceCheckpoint; ignoredFilesIncluded: false }> {
+  ): Promise<{
+    workspaceId: string;
+    checkpoint?: WorkspaceCheckpoint;
+    turnAnchor?: number;
+    ignoredFilesIncluded: false;
+  }> {
     const id = normalizeWorkspaceId(workspaceId);
     const repository = await resolveRepository(workspaceRoot);
     const state = this.tryReadState(id);
@@ -184,6 +217,7 @@ export class WorkspaceCheckpointStore {
     return {
       workspaceId: id,
       ...(checkpoint ? { checkpoint: cloneCheckpoint(checkpoint) } : {}),
+      ...(checkpoint?.turnAnchor !== undefined ? { turnAnchor: checkpoint.turnAnchor } : {}),
       ignoredFilesIncluded: false,
     };
   }
@@ -372,7 +406,7 @@ export class WorkspaceCheckpointStore {
         .join("; ");
       throw new Error(`Workspace checkpoint state has an unsupported or invalid format: ${details}`);
     }
-    return cloneState(validated.data);
+    return cloneState({ ...validated.data, version: CHECKPOINT_STATE_VERSION });
   }
 
   private writeState(workspaceId: string, state: PersistedWorkspaceCheckpointState): void {
@@ -635,13 +669,24 @@ function requireCheckpoint(
 }
 
 function cloneCheckpoint(checkpoint: WorkspaceCheckpoint): WorkspaceCheckpoint {
+  return {
+    id: checkpoint.id,
+    name: checkpoint.name,
+    createdAt: checkpoint.createdAt,
+    commit: checkpoint.commit,
+    baseHead: checkpoint.baseHead,
+    summary: { ...checkpoint.summary },
+  };
+}
+
+function clonePersistedCheckpoint(checkpoint: PersistedWorkspaceCheckpoint): PersistedWorkspaceCheckpoint {
   return { ...checkpoint, summary: { ...checkpoint.summary } };
 }
 
 function cloneState(state: PersistedWorkspaceCheckpointState): PersistedWorkspaceCheckpointState {
   return {
     ...state,
-    checkpoints: state.checkpoints.map(cloneCheckpoint),
+    checkpoints: state.checkpoints.map(clonePersistedCheckpoint),
   };
 }
 

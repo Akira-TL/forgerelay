@@ -1,3 +1,4 @@
+import type { HostTurnBoundary } from "../../activity/history/host-turn-store.js";
 import type { ActivityQueryService } from "../../activity/history/query-service.js";
 import type { WorkspaceCheckpoint } from "./workspace-checkpoints.js";
 import { WorkspaceCheckpointStore } from "./workspace-checkpoints.js";
@@ -68,17 +69,15 @@ export async function inspectConversationHealth(
     conversationWorkspaceId,
   );
   const gitState = await inspectGitState(input.workspaceRoot);
-  const latestCheckpoint = gitState
-    ? (await dependencies.workspaceCheckpoints.latest(
-        input.workspaceId,
-        input.workspaceRoot,
-      )).checkpoint
+  const latest = gitState
+    ? await dependencies.workspaceCheckpoints.latest(input.workspaceId, input.workspaceRoot)
     : undefined;
+  const latestCheckpoint = latest?.checkpoint;
   const turnsSinceLatestCheckpoint = latestCheckpoint
     ? dependencies.activityQueries.countTurns(
         input.conversationScopeId,
         conversationWorkspaceId,
-        { kind: "created-at", createdAt: latestCheckpoint.createdAt },
+        checkpointTurnBoundary(latestCheckpoint, latest?.turnAnchor),
       )
     : hostTurnCount;
   const policyDecision = evaluateConversationHealth({
@@ -116,6 +115,15 @@ export async function inspectConversationHealth(
       .slice(0, 20),
     ...(gitState ? { git: gitState } : {}),
   };
+}
+
+export function checkpointTurnBoundary(
+  checkpoint: WorkspaceCheckpoint,
+  turnAnchor: number | undefined,
+): HostTurnBoundary {
+  return turnAnchor === undefined
+    ? { kind: "created-at", createdAt: checkpoint.createdAt }
+    : { kind: "sequence", turnSequence: turnAnchor };
 }
 
 export function evaluateConversationHealth(input: {
