@@ -3,13 +3,13 @@ import type {
   SubagentRunInput,
   SubagentRunResult,
   SubagentWriteMode,
-} from "../contract.js";
+} from "../../contract.js";
 import {
   runExternalCommand,
   type ExternalCommandRunner,
-} from "../runtime/external-command.js";
-import { removeForgeRelayNodeModulesBinFromPath } from "../path.js";
-import { asRecord, directString, requireFinalResponse } from "../shared.js";
+} from "../../runtime/external-command.js";
+import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
+import { asRecord, directString, requireFinalResponse } from "../../shared.js";
 
 export class CodexSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "codex" as const;
@@ -38,7 +38,8 @@ export class CodexSubagentAdapter implements SubagentProviderAdapter {
       parsed.providerSessionId !== input.providerSessionId
     ) {
       throw new Error(
-        `Codex resume returned a different session id (${parsed.providerSessionId}) than requested (${input.providerSessionId}).`,
+        `Codex resume returned a different session id (${parsed.providerSessionId}) ` +
+          `than requested (${input.providerSessionId}).`,
       );
     }
     return {

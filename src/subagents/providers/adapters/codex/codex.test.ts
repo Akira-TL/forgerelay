@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type {
   ExternalCommandRequest,
   ExternalCommandResult,
-} from "../runtime/external-command.js";
+} from "../../runtime/external-command.js";
 import {
   CodexSubagentAdapter,
   codexCommandArgs,
