@@ -182,7 +182,10 @@ test("deliver maps adapter holder errors to explicit refusals", async (t) => {
   const workspaceId = await openWorkspace(context);
 
   const closed = await deliver(context.client, workspaceId, { providerSessionId: "held-session" });
-  assert.equal((structured(closed).error as { code: string }).code, "subagent.external_session_not_held");
+  const closedError = structured(closed).error as { code: string; message: string };
+  assert.equal(closedError.code, "subagent.external_session_not_held");
+  assert.match(closedError.message, /session closed before delivery/);
+  assert.doesNotMatch(closedError.message, /is not held by another process/);
 
   failure = new ExternalProviderSessionHolderUnknownError("listing failed");
   const unknown = await deliver(context.client, workspaceId, { providerSessionId: "held-session" });

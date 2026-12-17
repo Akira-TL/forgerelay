@@ -63,10 +63,13 @@ export async function deliverExternalProviderSessionMessage(
   };
 }
 
-function notHeld(provider: SubagentProvider, providerSessionId: string): CapabilityError {
+function notHeld(provider: SubagentProvider, providerSessionId: string, reason?: string): CapabilityError {
+  const state = reason
+    ? `cannot receive a delivery: ${reason}`
+    : "is not held by another process.";
   return new CapabilityError(
     "subagent.external_session_not_held",
-    `${provider} External Provider Session ${providerSessionId} is not held by another process. `
+    `${provider} External Provider Session ${providerSessionId} ${state} `
       + "Delivery only targets held sessions; ForgeRelay does not resume a session to deliver a message.",
   );
 }
@@ -79,7 +82,9 @@ async function withProviderErrors<T>(
   try {
     return await action();
   } catch (error) {
-    if (error instanceof ExternalProviderSessionNotHeldError) throw notHeld(provider, providerSessionId);
+    if (error instanceof ExternalProviderSessionNotHeldError) {
+      throw notHeld(provider, providerSessionId, error.message);
+    }
     if (error instanceof ExternalProviderSessionHolderUnknownError) {
       throw new CapabilityError(
         "subagent.external_session_holder_unknown",

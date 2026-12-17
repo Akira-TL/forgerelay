@@ -37,7 +37,7 @@
 
 `SubagentProviderAdapter.run` 续接一个提供方会话时，若提供方以原子方式拒绝了这次续接、理由是该会话已有别的写入者，适配器抛出与提供方无关的 `SubagentProviderSessionHeldError`（`src/subagents/providers/contract.ts`）。适配器只在能可靠识别提供方的冲突输出时这样做，其他失败照常抛出原始错误。
 
-核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`；`readRecord` 抛出 `ExternalProviderSessionUnsupportedError` 时，核心转换为 `subagent.external_session_unsupported`，错误信息附带适配器给出的原因。
+核心按“部分是否存在”判定支持与否，缺失时返回 `subagent.external_session_unsupported`，不返回空列表。适配器无法判定持有状态时抛出 `ExternalProviderSessionHolderUnknownError`，核心转换为 `subagent.external_session_holder_unknown` 并拒绝操作；投递时目标已不被任何进程持有，适配器抛出 `ExternalProviderSessionNotHeldError`，核心转换为 `subagent.external_session_not_held`，错误信息附带适配器给出的原因；`readRecord` 抛出 `ExternalProviderSessionUnsupportedError` 时，核心转换为 `subagent.external_session_unsupported`，错误信息附带适配器给出的原因。
 
 ## 访问级别
 
@@ -258,7 +258,7 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 
 ### 投递
 
-- 投递前再取一次持有状态；守护进程没有加载该线程时抛出 `ExternalProviderSessionNotHeldError`，核心返回 `subagent.external_session_not_held`。
+- 投递前再取一次持有状态；守护进程没有加载该线程时抛出 `ExternalProviderSessionNotHeldError`，核心返回 `subagent.external_session_not_held`，错误信息写明该线程未被本机 Codex app-server 守护进程加载。
 - 投递命令为 `codex queue --thread=<线程 ID> --message=<文本>`。使用 `--name=value` 形式，使以 `-` 开头的消息不会被解析成选项。**从不传 `--resume`**：该选项会在线程未加载时让守护进程续接它，等同于成为写入者。
 - 消息通过命令行参数传递，因此受操作系统参数长度限制：非 Windows 平台 `--message=<文本>` 超过 131,000 字节、Windows 超过 30,000 个字符时直接返回 `unsupported` 并说明原因，不调用 `codex queue`（Linux 单个参数上限为 128 KiB）。
 - 结果映射：
