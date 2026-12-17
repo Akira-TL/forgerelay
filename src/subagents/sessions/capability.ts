@@ -4,8 +4,8 @@ import {
   type CapabilityContext,
   type CapabilityExecution,
   type CapabilityRunOptions,
-  type SubagentSessionCapabilityInput,
 } from "../../mcp/server/core/capability-registry.js";
+import type { SubagentSessionCapabilityInput } from "./session-capability-schema.js";
 import type { ServerConfig } from "../../runtime/config/config.js";
 import { isSubagentProvider, type SubagentProvider } from "../profiles.js";
 import type { SubagentRunInput, SubagentRunResult } from "../providers/contract.js";

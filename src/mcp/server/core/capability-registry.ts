@@ -1,8 +1,8 @@
 import { z, type ZodType } from "zod";
 import {
-  externalProviderSessionInputSchemas,
-  type ExternalProviderSessionOperationInput,
-} from "../../../subagents/sessions/external-session-schema.js";
+  subagentSessionInputSchema,
+  type SubagentSessionCapabilityInput,
+} from "../../../subagents/sessions/session-capability-schema.js";
 import type { ProjectContext } from "../../../workspaces/state/project-context.js";
 import {
   MAX_CODE_INTELLIGENCE_RESULT_LIMIT,
@@ -24,7 +24,6 @@ import {
   externalMcpCapabilityDefinitions,
   type ExternalMcpCapabilityDependency,
 } from "./capabilities/external-mcp.js";
-import { MAX_SUBAGENT_RUN_EVENT_READ_LIMIT } from "../../../subagents/sessions/run-events.js";
 export type CapabilityErrorCode =
   | "unknown_capability"
   | "capability_unavailable"
@@ -189,36 +188,6 @@ export type WorkspaceRecoveryCapabilityInput = {
   operation: "status" | "repair" | "cleanup";
 };
 
-export type SubagentSessionCapabilityInput =
-  | {
-      operation: "start";
-      target: string;
-      prompt: string;
-      model?: string;
-      thinking?: string;
-    }
-  | {
-      operation: "resume";
-      sessionId: string;
-      prompt: string;
-    }
-  | {
-      operation: "status";
-      sessionId: string;
-    }
-  | {
-      operation: "stop";
-      sessionId: string;
-    }
-  | {
-      operation: "delete";
-      sessionId: string;
-    }
-  | {
-      operation: "list";
-    }
-  | ExternalProviderSessionOperationInput
-  | { operation: "events"; sessionId: string; runId?: string; cursor?: number; limit?: number };
 
 export interface CapabilityRegistryDependencies {
   inspectHooks: (workspaceRoot: string) => Promise<{
@@ -516,41 +485,6 @@ export function createCapabilityRegistry(
     z.object({ operation: z.literal("repair") }).strict(),
     z.object({ operation: z.literal("cleanup") }).strict(),
   ]);
-  const subagentSessionInput = z.discriminatedUnion("operation", [
-    z.object({
-      operation: z.literal("start"),
-      target: z.string().min(1),
-      prompt: z.string().min(1),
-      model: z.string().min(1).optional(),
-      thinking: z.string().min(1).optional(),
-    }).strict(),
-    z.object({
-      operation: z.literal("resume"),
-      sessionId: z.string().min(1),
-      prompt: z.string().min(1),
-    }).strict(),
-    z.object({
-      operation: z.literal("status"),
-      sessionId: z.string().min(1),
-    }).strict(),
-    z.object({
-      operation: z.literal("stop"),
-      sessionId: z.string().min(1),
-    }).strict(),
-    z.object({
-      operation: z.literal("delete"),
-      sessionId: z.string().min(1),
-    }).strict(),
-    z.object({ operation: z.literal("list") }).strict(),
-    ...externalProviderSessionInputSchemas,
-    z.object({
-      operation: z.literal("events"),
-      sessionId: z.string().min(1),
-      runId: z.string().min(1).optional(),
-      cursor: z.number().int().nonnegative().optional(),
-      limit: z.number().int().min(1).max(MAX_SUBAGENT_RUN_EVENT_READ_LIMIT).optional(),
-    }).strict(),
-  ]);
   const codeIntelligenceInput = z.discriminatedUnion("operation", [
     z.object({ operation: z.literal("definition"), ...positionInput }).strict(),
     z.object({ operation: z.literal("hover"), ...positionInput }).strict(),
@@ -692,7 +626,7 @@ export function createCapabilityRegistry(
           guideName: "subagents",
           readGuideBeforeFirstUse: true,
           batchPolicy: "unsupported",
-          inputSchema: subagentSessionInput,
+          inputSchema: subagentSessionInputSchema,
           availability: (context) => filesystemWorkspaceAvailability(
             context,
             dependencies.subagentSession?.available ?? false,
