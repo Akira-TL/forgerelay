@@ -1,5 +1,6 @@
 import type { SubagentProvider } from "../profiles.js";
 import type { ExternalProviderSessionCapability } from "./external-sessions.js";
+import type { SubagentRunEventSink } from "./run-events.js";
 
 export type SubagentWriteMode = "read_only" | "allowed" | "full_access";
 
@@ -11,6 +12,7 @@ export interface SubagentRunInput {
   model?: string;
   thinking?: string;
   signal?: AbortSignal;
+  onEvent?: SubagentRunEventSink;
 }
 
 export interface SubagentRunResult {
