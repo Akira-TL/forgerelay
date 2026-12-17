@@ -626,7 +626,9 @@ type, hardware role, load, or availability, and a missing/offline member never f
 back to another member or local execution. Member filesystems, Git state, processes,
 Hooks, Skills, language services, and Activity facts remain owned by the underlying
 Workspace. The Composite Activity Panel only aggregates their presentation into one
-Host Turn.
+Host Turn. Each source (the local Host Turn and every relayed member) keeps its own
+recorded Activity order; start timestamps only decide how the sources interleave, so
+a wall-clock step on one machine cannot reorder Activities within that source.
 
 ## Workspace Tasks
 

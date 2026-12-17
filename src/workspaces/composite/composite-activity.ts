@@ -148,7 +148,7 @@ export class CompositeActivityCoordinator {
     );
 
     state.localIndexRevision = local.revision;
-    const returnedRemoteActivities: ActivitySummary[] = [];
+    const returnedRemoteActivities: ActivitySummary[][] = [];
     for (const { route, index } of remoteIndexes) {
       if (!index?.structuredContent) continue;
       const structured = index.structuredContent as Record<string, unknown>;
@@ -165,7 +165,7 @@ export class CompositeActivityCoordinator {
       route.activities = incremental
         ? mergeActivities(route.activities ?? [], incoming)
         : [...incoming];
-      returnedRemoteActivities.push(...(incremental ? incoming : route.activities).map((activity) => ({
+      returnedRemoteActivities.push((incremental ? incoming : route.activities).map((activity) => ({
         ...activity,
         member: route.member,
       })));
@@ -176,8 +176,7 @@ export class CompositeActivityCoordinator {
       .reduce((sum, route) => sum + (route.indexRevision ?? route.stateRevision ?? 0), 0);
     const changed = knownRevision === undefined || knownRevision !== revision;
     const activities = changed
-      ? [...local.activities, ...returnedRemoteActivities]
-        .sort((left, right) => left.startedAt.localeCompare(right.startedAt))
+      ? mergeSourceActivities([local.activities, ...returnedRemoteActivities])
       : [];
     state.lastIndexRevision = revision;
 
@@ -284,6 +283,24 @@ function mergeActivities(
     if (!existing.has(activity.activityId)) merged.push(activity);
   }
   return merged;
+}
+
+function mergeSourceActivities(sources: ActivitySummary[][]): ActivitySummary[] {
+  const cursors = sources.map(() => 0);
+  const merged: ActivitySummary[] = [];
+  for (;;) {
+    let next: number | undefined;
+    for (const [source, activities] of sources.entries()) {
+      const candidate = activities[cursors[source]!];
+      if (!candidate) continue;
+      if (next === undefined || candidate.startedAt < sources[next]![cursors[next]!]!.startedAt) {
+        next = source;
+      }
+    }
+    if (next === undefined) return merged;
+    merged.push(sources[next]![cursors[next]!]!);
+    cursors[next]! += 1;
+  }
 }
 
 function rebuildRemoteRoutes(state: CompositeTurnState): void {
