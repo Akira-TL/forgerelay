@@ -3,8 +3,8 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { SubagentRunEvent } from "../run-events.js";
-import type { ExternalCommandRequest } from "../runtime/external-command.js";
+import type { SubagentRunEvent } from "../../events/run-events.js";
+import type { ExternalCommandRequest } from "../../runtime/external-command.js";
 import { ClaudeSubagentAdapter, claudeCommandArgs } from "./claude.js";
 
 const fixtures = new URL("./test-fixtures/", import.meta.url);

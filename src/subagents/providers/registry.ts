@@ -1,6 +1,6 @@
 import type { SubagentProvider } from "../profiles.js";
 import { AcpSubagentAdapter } from "./adapters/acp.js";
-import { ClaudeSubagentAdapter } from "./adapters/claude.js";
+import { ClaudeSubagentAdapter } from "./adapters/claude/claude.js";
 import { CodexSubagentAdapter } from "./adapters/codex.js";
 import { extractOpenCodeFinalResponse, OpencodeSubagentAdapter } from "./adapters/opencode.js";
 import {

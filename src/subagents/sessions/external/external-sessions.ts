@@ -1,19 +1,19 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
-import { isPathInsideRoot } from "../../mcp/filesystem/roots.js";
-import { CapabilityError } from "../../mcp/server/core/capability-registry.js";
-import type { ServerConfig } from "../../runtime/config/config.js";
-import type { SubagentProvider } from "../profiles.js";
+import { isPathInsideRoot } from "../../../mcp/filesystem/roots.js";
+import { CapabilityError } from "../../../mcp/server/core/capability-registry.js";
+import type { ServerConfig } from "../../../runtime/config/config.js";
+import type { SubagentProvider } from "../../profiles.js";
 import {
   ExternalProviderSessionHolderUnknownError,
   type ExternalProviderSessionAccess,
   type ExternalProviderSessionCapability,
   type ExternalProviderSessionObservation,
-} from "../providers/external-sessions.js";
+} from "../../providers/external/external-sessions.js";
 import type { ExternalProviderSessionOperationInput } from "./external-session-schema.js";
-import { deliverExternalProviderSessionMessage } from "./external/deliver.js";
-import { bindExternalProviderSession, type ExternalProviderSessionGate } from "./external/binding.js";
-import { readExternalProviderSessionRecord } from "./external/record.js";
+import { deliverExternalProviderSessionMessage } from "./operations/deliver.js";
+import { bindExternalProviderSession, type ExternalProviderSessionGate } from "./operations/binding.js";
+import { readExternalProviderSessionRecord } from "./operations/record.js";
 
 export type ExternalProviderSessionPort = (
   provider: SubagentProvider,
@@ -113,7 +113,7 @@ export class ExternalProviderSessionOperations {
 
   private async capability(provider: SubagentProvider): Promise<ExternalProviderSessionCapability | undefined> {
     if (this.port) return this.port(provider);
-    const { createSubagentProviderAdapter } = await import("../providers/registry.js");
+    const { createSubagentProviderAdapter } = await import("../../providers/registry.js");
     return createSubagentProviderAdapter(provider).externalSessions;
   }
 }

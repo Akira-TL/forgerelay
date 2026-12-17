@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SUBAGENT_PROVIDERS, type SubagentProvider } from "../profiles.js";
+import { SUBAGENT_PROVIDERS, type SubagentProvider } from "../../profiles.js";
 
 export const EXTERNAL_PROVIDER_SESSION_RECORD_DETAILS = ["summary", "full"] as const;
 

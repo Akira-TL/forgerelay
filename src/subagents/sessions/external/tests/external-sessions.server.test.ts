@@ -4,30 +4,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { ActivityAuditStore } from "../../../activity/history/audit-store.js";
-import { BashOutputStore } from "../../../activity/history/bash-output-store.js";
-import { HostTurnStore } from "../../../activity/history/host-turn-store.js";
-import { ActivityQueryService } from "../../../activity/history/query-service.js";
-import { ActivityLifecycle } from "../../../activity/runtime/lifecycle.js";
-import { CodeIntelligenceManager } from "../../../lsp/runtime/manager.js";
-import { ProcessManager } from "../../../mcp/process/process-sessions.js";
-import { loadConfig } from "../../../runtime/config/config.js";
-import { openDatabase } from "../../../runtime/state/db/client.js";
-import { createMcpServer } from "../../../server.js";
-import { createReviewCheckpointManager } from "../../../workspaces/review/review-checkpoints.js";
-import { SqliteWorkspaceStore } from "../../../workspaces/state/workspace-store.js";
-import { WorkspaceRegistry } from "../../../workspaces.js";
-import type { SubagentProvider } from "../../profiles.js";
+import { ActivityAuditStore } from "../../../../activity/history/audit-store.js";
+import { BashOutputStore } from "../../../../activity/history/bash-output-store.js";
+import { HostTurnStore } from "../../../../activity/history/host-turn-store.js";
+import { ActivityQueryService } from "../../../../activity/history/query-service.js";
+import { ActivityLifecycle } from "../../../../activity/runtime/lifecycle.js";
+import { CodeIntelligenceManager } from "../../../../lsp/runtime/manager.js";
+import { ProcessManager } from "../../../../mcp/process/process-sessions.js";
+import { loadConfig } from "../../../../runtime/config/config.js";
+import { openDatabase } from "../../../../runtime/state/db/client.js";
+import { createMcpServer } from "../../../../server.js";
+import { createReviewCheckpointManager } from "../../../../workspaces/review/review-checkpoints.js";
+import { SqliteWorkspaceStore } from "../../../../workspaces/state/workspace-store.js";
+import { WorkspaceRegistry } from "../../../../workspaces.js";
+import type { SubagentProvider } from "../../../profiles.js";
 import type {
   ExternalProviderSessionCapability,
   ExternalProviderSessionObservation,
-} from "../../providers/external-sessions.js";
-import { ExternalProviderSessionHolderUnknownError } from "../../providers/external-sessions.js";
+} from "../../../providers/external/external-sessions.js";
+import { ExternalProviderSessionHolderUnknownError } from "../../../providers/external/external-sessions.js";
 import type { ExternalProviderSessionPort } from "../external-sessions.js";
 import {
   activityEventsForTool,
   readActivityAuditSnapshot,
-} from "./activity-audit-test-support.js";
+} from "../../mcp/activity-audit-test-support.js";
 
 test("discover is refused while the provider setting is off by default", async (t) => {
   const context = await fixture(t, undefined, () => ({ discover: async () => [] }));

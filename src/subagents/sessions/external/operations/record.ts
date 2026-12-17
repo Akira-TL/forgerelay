@@ -1,15 +1,15 @@
-import { normalizeAuditValue } from "../../../activity/runtime/lifecycle.js";
-import { CapabilityError } from "../../../mcp/server/core/capability-registry.js";
-import type { SubagentProvider } from "../../profiles.js";
+import { normalizeAuditValue } from "../../../../activity/runtime/lifecycle.js";
+import { CapabilityError } from "../../../../mcp/server/core/capability-registry.js";
+import type { SubagentProvider } from "../../../profiles.js";
 import type {
   ExternalProviderSessionAccess,
   ExternalProviderSessionCapability,
   ExternalProviderSessionRecordEntry,
-} from "../../providers/external-sessions.js";
-import type { SubagentRunEvent } from "../../providers/run-events.js";
+} from "../../../providers/external/external-sessions.js";
+import type { SubagentRunEvent } from "../../../providers/events/run-events.js";
 import type { ExternalProviderSessionRecordDetail } from "../external-session-schema.js";
-import { boundSubagentRunEvent, MAX_SUBAGENT_RUN_EVENT_TEXT_BYTES } from "../run-events.js";
-import { isInsideWorkspace } from "./workspace-containment.js";
+import { boundSubagentRunEvent, MAX_SUBAGENT_RUN_EVENT_TEXT_BYTES } from "../../events/run-events.js";
+import { isInsideWorkspace } from "../workspace-containment.js";
 
 export interface ExternalProviderSessionRecordBounds {
   maxEntries: number;

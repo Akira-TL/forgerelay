@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
+const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 test("the Claude Agent SDK is imported only by the Claude adapter", async () => {
   const importers: string[] = [];
@@ -14,7 +14,7 @@ test("the Claude Agent SDK is imported only by the Claude adapter", async () => 
   }
   assert.ok(importers.length > 0);
   const outsideAdapter = importers.filter((file) =>
-    !/^subagents\/providers\/adapters\/claude[^/]*\.ts$/.test(file) || file.endsWith(".test.ts")
+    !/^subagents\/providers\/adapters\/claude\/[^/]+\.ts$/.test(file) || file.endsWith(".test.ts")
   );
   assert.deepEqual(outsideAdapter, []);
 });
@@ -22,8 +22,6 @@ test("the Claude Agent SDK is imported only by the Claude adapter", async () => 
 test("core External Provider Session modules contain no provider names or provider mechanics", async () => {
   const sessionsRoot = join(sourceRoot, "subagents", "sessions");
   const coreFiles = [
-    join(sessionsRoot, "external-sessions.ts"),
-    join(sessionsRoot, "external-session-schema.ts"),
     ...(await sourceFiles(join(sessionsRoot, "external"))).filter((file) => !file.endsWith(".test.ts")),
   ];
   const offenders: string[] = [];

@@ -1,4 +1,4 @@
-import type { SubagentProvider } from "../profiles.js";
+import type { SubagentProvider } from "../../profiles.js";
 
 export type SubagentRunEvent =
   | { type: "message"; role: "assistant" | "user"; text: string }

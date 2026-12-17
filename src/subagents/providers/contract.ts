@@ -1,6 +1,6 @@
 import type { SubagentProvider } from "../profiles.js";
-import type { ExternalProviderSessionCapability } from "./external-sessions.js";
-import type { SubagentRunEventSink } from "./run-events.js";
+import type { ExternalProviderSessionCapability } from "./external/external-sessions.js";
+import type { SubagentRunEventSink } from "./events/run-events.js";
 
 export type SubagentWriteMode = "read_only" | "allowed" | "full_access";
 

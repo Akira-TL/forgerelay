@@ -1,12 +1,12 @@
-import { normalizeAuditValue } from "../../activity/runtime/lifecycle.js";
-import { openDatabase, type DatabaseHandle } from "../../runtime/state/db/client.js";
-import { isSubagentProvider } from "../profiles.js";
+import { normalizeAuditValue } from "../../../activity/runtime/lifecycle.js";
+import { openDatabase, type DatabaseHandle } from "../../../runtime/state/db/client.js";
+import { isSubagentProvider } from "../../profiles.js";
 import {
   subagentProviderRunEventsSupported,
   type SubagentRunEvent,
   type SubagentRunEventSink,
-} from "../providers/run-events.js";
-import type { SubagentRunSummary, SubagentSession } from "./store.js";
+} from "../../providers/events/run-events.js";
+import type { SubagentRunSummary, SubagentSession } from "../store.js";
 
 export const MAX_SUBAGENT_RUN_EVENTS = 1000;
 export const MAX_SUBAGENT_RUN_EVENT_TEXT_BYTES = 8 * 1024;

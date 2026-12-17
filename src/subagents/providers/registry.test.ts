@@ -11,7 +11,7 @@ import {
   claudeCommandArgs,
   claudeCommandEnvironment,
   parseClaudeJsonOutput,
-} from "./adapters/claude.js";
+} from "./adapters/claude/claude.js";
 import {
   OpencodeSubagentAdapter,
   extractOpenCodeFinalResponse,

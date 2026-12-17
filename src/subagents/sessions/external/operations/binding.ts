@@ -1,18 +1,18 @@
-import { CapabilityError } from "../../../mcp/server/core/capability-registry.js";
-import type { ServerConfig } from "../../../runtime/config/config.js";
-import { compatibilityAllowProjectExecutionTrustPolicy } from "../../../runtime/security/project-execution-trust.js";
-import { formatAvailableSubagentTargets, resolveSubagentTarget } from "../../cli-target.js";
-import { isSubagentProvider, loadSubagentProfiles, type SubagentProvider } from "../../profiles.js";
-import { assertSubagentProviderAvailable } from "../../providers/availability.js";
-import { subagentProviderContinuationSupported } from "../../providers/continuation.js";
+import { CapabilityError } from "../../../../mcp/server/core/capability-registry.js";
+import type { ServerConfig } from "../../../../runtime/config/config.js";
+import { compatibilityAllowProjectExecutionTrustPolicy } from "../../../../runtime/security/project-execution-trust.js";
+import { formatAvailableSubagentTargets, resolveSubagentTarget } from "../../../cli-target.js";
+import { isSubagentProvider, loadSubagentProfiles, type SubagentProvider } from "../../../profiles.js";
+import { assertSubagentProviderAvailable } from "../../../providers/availability.js";
+import { subagentProviderContinuationSupported } from "../../../providers/continuation.js";
 import type {
   ExternalProviderSessionAccess,
   ExternalProviderSessionCapability,
   ExternalProviderSessionHolderState,
-} from "../../providers/external-sessions.js";
+} from "../../../providers/external/external-sessions.js";
 import type { ExternalProviderSessionOperationInput } from "../external-session-schema.js";
 import type { ExternalProviderSessionScope } from "../external-sessions.js";
-import { createSubagentSessionStore, type SubagentSession } from "../store.js";
+import { createSubagentSessionStore, type SubagentSession } from "../../store.js";
 
 export interface ExternalProviderSessionGate {
   capability(provider: SubagentProvider): Promise<ExternalProviderSessionCapability | undefined>;

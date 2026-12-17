@@ -4,13 +4,13 @@ ForgeRelay 自己执行的 Subagent Run 在运行期间产出与提供方无关�
 
 ## 分层
 
-- **事件契约**（`src/subagents/providers/run-events.ts`）：定义四类事件与每个 provider 是否产出结构化事件的声明。
+- **事件契约**（`src/subagents/providers/events/run-events.ts`）：定义四类事件与每个 provider 是否产出结构化事件的声明。
   - `message`：`role`（`assistant` 或 `user`）与 `text`；
   - `tool_call`：可选 `callId`、`name`、可选 `input`；
   - `tool_result`：可选 `callId`、`isError`、可选 `output`；
   - `error`：`message`。
 - **适配器**：从 provider 的结构化输出归一化出上述事件，经 `SubagentRunInput.onEvent` 交给核心。provider 协议细节只出现在适配器中。
-- **核心**（`src/subagents/sessions/run-events.ts`）：只接收、限界、存储和提供上述事件，不解析任何 provider 输出。
+- **核心**（`src/subagents/sessions/events/run-events.ts`）：只接收、限界、存储和提供上述事件，不解析任何 provider 输出。
 
 `SubagentRunInput` 在提供方契约中只新增了一个可选字段 `onEvent`。`ExternalCommandRequest` 新增可选的 `onStdoutLine`，让适配器在子进程运行期间逐行收到标准输出。
 

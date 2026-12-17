@@ -19,9 +19,9 @@ import { WorkspaceRegistry } from "../../../workspaces.js";
 import type { SubagentProvider } from "../../profiles.js";
 import { getSubagentProviderAvailabilitySnapshot } from "../../providers/availability.js";
 import type { SubagentRunInput, SubagentRunResult } from "../../providers/contract.js";
-import { MAX_SUBAGENT_RUN_EVENT_TEXT_BYTES, SubagentRunEventStore } from "../run-events.js";
+import { MAX_SUBAGENT_RUN_EVENT_TEXT_BYTES, SubagentRunEventStore } from "./run-events.js";
 import { SubagentSessionStore } from "../store.js";
-import { readActivityAuditSnapshot } from "./activity-audit-test-support.js";
+import { readActivityAuditSnapshot } from "../mcp/activity-audit-test-support.js";
 
 const previousCommands = {
   codex: process.env.CODEX_COMMAND,

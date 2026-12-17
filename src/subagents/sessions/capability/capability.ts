@@ -1,33 +1,33 @@
-import type { ActivityLifecycle } from "../../activity/runtime/lifecycle.js";
+import type { ActivityLifecycle } from "../../../activity/runtime/lifecycle.js";
 import {
   CapabilityError,
   type CapabilityContext,
   type CapabilityExecution,
   type CapabilityRunOptions,
-} from "../../mcp/server/core/capability-registry.js";
+} from "../../../mcp/server/core/capability-registry.js";
 import type { SubagentSessionCapabilityInput } from "./session-capability-schema.js";
-import type { ServerConfig } from "../../runtime/config/config.js";
-import { isSubagentProvider, type SubagentProvider } from "../profiles.js";
-import type { SubagentRunInput, SubagentRunResult } from "../providers/contract.js";
-import { subagentProviderContinuationSupported } from "../providers/continuation.js";
-import { SubagentDeliveryMailbox, type SubagentDelivery } from "./delivery-mailbox.js";
-import { isExternalProviderSessionOperation } from "./external-session-schema.js";
-import { ExternalProviderSessionOperations, type ExternalProviderSessionPort } from "./external-sessions.js";
-import { assertBoundExternalProviderSessionNotHeld } from "./external/binding.js";
+import type { ServerConfig } from "../../../runtime/config/config.js";
+import { isSubagentProvider, type SubagentProvider } from "../../profiles.js";
+import type { SubagentRunInput, SubagentRunResult } from "../../providers/contract.js";
+import { subagentProviderContinuationSupported } from "../../providers/continuation.js";
+import { SubagentDeliveryMailbox, type SubagentDelivery } from "../delivery-mailbox.js";
+import { isExternalProviderSessionOperation } from "../external/external-session-schema.js";
+import { ExternalProviderSessionOperations, type ExternalProviderSessionPort } from "../external/external-sessions.js";
+import { assertBoundExternalProviderSessionNotHeld } from "../external/operations/binding.js";
 import {
   executeSubagentRun,
   type SubagentProviderRunner,
   type SubagentRunCompletion,
-} from "./execution.js";
+} from "../execution.js";
 import {
   SubagentSessionError,
   SubagentSessionManager,
   type ReconciledSubagentRun,
   type SubagentLaunchRequest,
   type SubagentRunOwner,
-} from "./manager.js";
-import { readSubagentRunEvents } from "./run-events.js";
-import type { SubagentRunSummary, SubagentSession } from "./store.js";
+} from "../manager.js";
+import { readSubagentRunEvents } from "../events/run-events.js";
+import type { SubagentRunSummary, SubagentSession } from "../store.js";
 
 export interface SubagentSessionCapabilityOptions {
   providerRunner?: (provider: SubagentProvider, input: SubagentRunInput) => Promise<SubagentRunResult>;
@@ -441,6 +441,6 @@ async function defaultProviderRunner(
   provider: SubagentProvider,
   input: SubagentRunInput,
 ): Promise<SubagentRunResult> {
-  const { runSubagentProvider } = await import("../providers/registry.js");
+  const { runSubagentProvider } = await import("../../providers/registry.js");
   return runSubagentProvider(provider, input);
 }

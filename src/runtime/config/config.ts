@@ -11,7 +11,7 @@ import {
   type ForgeRelayUserConfig,
 } from "./user-config.js";
 import type { RuntimePrivilegeState } from "../security/runtime-privilege.js";
-import type { ExternalProviderSessionsConfig } from "../../subagents/providers/external-sessions.js";
+import type { ExternalProviderSessionsConfig } from "../../subagents/providers/external/external-sessions.js";
 import { DEFAULT_MEDIA_MAX_BYTES } from "../../mcp/operations/media-content.js";
 import { shellInstructionPath } from "../instructions/shell-instructions.js";
 import {

@@ -1,15 +1,15 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
-import { isPathInsideRoot } from "../../../mcp/filesystem/roots.js";
-import { CapabilityError } from "../../../mcp/server/core/capability-registry.js";
-import type { SubagentProvider } from "../../profiles.js";
+import { isPathInsideRoot } from "../../../../mcp/filesystem/roots.js";
+import { CapabilityError } from "../../../../mcp/server/core/capability-registry.js";
+import type { SubagentProvider } from "../../../profiles.js";
 import {
   ExternalProviderSessionHolderUnknownError,
   ExternalProviderSessionNotHeldError,
   type ExternalProviderSessionAccess,
   type ExternalProviderSessionCapability,
   type ExternalProviderSessionHolderState,
-} from "../../providers/external-sessions.js";
+} from "../../../providers/external/external-sessions.js";
 import type { ExternalProviderSessionOperationInput } from "../external-session-schema.js";
 
 export type ExternalProviderSessionDeliverInput = Extract<

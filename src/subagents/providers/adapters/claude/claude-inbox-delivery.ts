@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { join } from "node:path";
-import type { ExternalProviderSessionDeliveryResult } from "../external-sessions.js";
-import { asRecord, directString, errorMessage } from "../shared.js";
+import type { ExternalProviderSessionDeliveryResult } from "../../external/external-sessions.js";
+import { asRecord, directString, errorMessage } from "../../shared.js";
 
 export const CLAUDE_VERIFIED_PEER_PROTOCOLS: readonly number[] = [1];
 export const CLAUDE_INBOX_LINE_LIMIT = 1_048_576;

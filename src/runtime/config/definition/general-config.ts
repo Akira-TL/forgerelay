@@ -3,7 +3,7 @@ import { defineConfigDomain } from "./definition.js";
 import type { ConfigFieldDefinition } from "./types.js";
 import { LISTEN_PORT_MIN, PORT_MAX } from "../validation/ports.js";
 import { SUBAGENT_PROVIDERS } from "../../../subagents/profiles.js";
-import { EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS } from "../../../subagents/providers/external-sessions.js";
+import { EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS } from "../../../subagents/providers/external/external-sessions.js";
 
 const USER_RUNTIME_SCOPES = ["runtime", "user", "built-in"] as const;
 const CONTEXT_SOURCE_SCOPES = ["runtime", "project-local", "project", "user", "built-in"] as const;

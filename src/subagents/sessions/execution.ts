@@ -9,9 +9,9 @@ import type {
   SubagentRunResult,
 } from "../providers/contract.js";
 import { runSubagentProvider } from "../providers/registry.js";
-import type { SubagentRunEventSink } from "../providers/run-events.js";
+import type { SubagentRunEventSink } from "../providers/events/run-events.js";
 import { SubagentDeliveryMailbox, type SubagentRunOutcome } from "./delivery-mailbox.js";
-import { createSubagentRunEventRecorder } from "./run-events.js";
+import { createSubagentRunEventRecorder } from "./events/run-events.js";
 import {
   createSubagentSessionStore,
   type SubagentSession,

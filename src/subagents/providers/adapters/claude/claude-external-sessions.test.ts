@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExternalProviderSessionHolderUnknownError } from "../external-sessions.js";
+import { ExternalProviderSessionHolderUnknownError } from "../../external/external-sessions.js";
 import {
   ClaudeExternalProviderSessions,
   parseClaudeAgentsJson,

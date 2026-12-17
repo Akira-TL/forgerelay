@@ -6,19 +6,19 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/subagents/providers/external-sessions.ts` | 提供方适配器契约中的外部会话能力，以及 `off` / `read` / `write` 访问级别类型。 |
-| `src/subagents/providers/adapters/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取与投递入口。 |
-| `src/subagents/providers/adapters/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
-| `src/subagents/sessions/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
-| `src/subagents/sessions/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
-| `src/subagents/sessions/external/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
-| `src/subagents/sessions/external/binding.ts` | 绑定操作，以及已绑定 Subagent Session 续接前的持有状态复查。 |
-| `src/subagents/sessions/external/record.ts` | 会话记录读取：摘要与全文的上限、内容规范化、Workspace 归属判定、结果形状。 |
+| `src/subagents/providers/external/external-sessions.ts` | 提供方适配器契约中的外部会话能力，以及 `off` / `read` / `write` 访问级别类型。 |
+| `src/subagents/providers/adapters/claude/claude-external-sessions.ts` | Claude Code 的发现、持有状态判定、会话记录读取与投递入口。 |
+| `src/subagents/providers/adapters/claude/claude-inbox-delivery.ts` | Claude Code 收件套接字的消息帧、`peerProtocol` 版本门控与写入结果判定。 |
+| `src/subagents/sessions/external/external-session-schema.ts` | `subagent.session` 上外部会话操作的输入 schema 与类型守卫。 |
+| `src/subagents/sessions/external/external-sessions.ts` | 核心策略：访问级别门控、不支持判定、Workspace 归属过滤、结果形状；按操作分发。 |
+| `src/subagents/sessions/external/operations/deliver.ts` | 投递操作的核心处理：目标归属与持有判定、错误映射、结果形状。 |
+| `src/subagents/sessions/external/operations/binding.ts` | 绑定操作，以及已绑定 Subagent Session 续接前的持有状态复查。 |
+| `src/subagents/sessions/external/operations/record.ts` | 会话记录读取：摘要与全文的上限、内容规范化、Workspace 归属判定、结果形状。 |
 | `src/subagents/sessions/external/workspace-containment.ts` | 按真实路径判断会话工作目录是否位于 Workspace 内。 |
-| `src/subagents/sessions/capability.ts` | 外部会话操作交给上面的核心模块；`resume` 前对已绑定的 Session 调用持有状态复查。 |
+| `src/subagents/sessions/capability/capability.ts` | 外部会话操作交给上面的核心模块；`resume` 前对已绑定的 Session 调用持有状态复查。 |
 | `src/subagents/sessions/mcp/audit.ts` | 外部会话操作的 Activity 审计摘要。 |
 
-核心模块不出现提供方名称、命令或文件格式；提供方机制只在适配器中。`src/subagents/providers/external-session-boundaries.test.ts` 检查核心模块不含提供方名称，并检查 `@anthropic-ai/claude-agent-sdk` 只被 Claude 适配器导入。核心侧新增的外部会话模块放在 `src/subagents/sessions/external/` 下。新增外部会话操作时，在 schema 模块加输入、在核心模块加处理，`capability.ts` 与 `capability-registry.ts` 无需再改。
+核心模块不出现提供方名称、命令或文件格式；提供方机制只在适配器中。`src/subagents/providers/external/boundaries.test.ts` 检查核心模块不含提供方名称，并检查 `@anthropic-ai/claude-agent-sdk` 只被 Claude 适配器导入。核心侧新增的外部会话模块放在 `src/subagents/sessions/external/` 下。新增外部会话操作时，在 schema 模块加输入、在核心模块加处理，`capability.ts` 与 `capability-registry.ts` 无需再改。
 
 ## 适配器契约
 
@@ -112,7 +112,7 @@ Subagent Session 记录用 `external_provider_session` 列（迁移 21）标记�
 - `listSessions()` 不带目录参数时会扫描所有项目目录，每个会话文件只读取头尾元数据。会话数量很多时发现会相应变慢。
 - 会话记录通过 SDK 的 `getSessionInfo()` 与 `getSessionMessages()` 读取，不直接解析 JSONL。`getSessionInfo()` 提供工作目录、标题（用户设置的标题，否则为 SDK 给出的摘要，通常是首条提示）、创建时间与最后修改时间；没有工作目录的会话视为不存在。`getSessionMessages()` 按会话链返回用户与助手消息，适配器用与 Subagent Run 事件相同的 `normalizeClaudeStreamRecord` 转成条目，并带上消息的 `timestamp`。提供方会话 ID 不是 UUID 时直接视为不存在，不交给 SDK。
 - SDK 读取会话时总是读取并解析整个会话文件，`maxEntries` 只限制返回给核心的条目数，不限制读取量。
-- `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external-session-boundaries.test.ts` 断言其他源码文件都不导入它。该包通过可选依赖附带各平台的 Claude Code 可执行文件，安装体积因此增大；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
+- `@anthropic-ai/claude-agent-sdk` 只在 Claude 适配器中按需动态导入；`src/subagents/providers/external/boundaries.test.ts` 断言其他源码文件都不导入它。该包通过可选依赖附带各平台的 Claude Code 可执行文件，安装体积因此增大；`listSessions()`、`getSessionInfo()`、`getSessionMessages()` 直接读取会话文件，不需要启动它。
 
 ### 投递
 

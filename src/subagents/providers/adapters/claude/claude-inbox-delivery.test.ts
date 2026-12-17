@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExternalProviderSessionNotHeldError } from "../external-sessions.js";
+import { ExternalProviderSessionNotHeldError } from "../../external/external-sessions.js";
 import { ClaudeExternalProviderSessions } from "./claude-external-sessions.js";
 import { CLAUDE_INBOX_LINE_LIMIT, claudeInboxFrame } from "./claude-inbox-delivery.js";
 

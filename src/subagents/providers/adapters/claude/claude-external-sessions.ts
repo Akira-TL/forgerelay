@@ -16,12 +16,12 @@ import {
   type ExternalProviderSessionRecordEntry,
   type ExternalProviderSessionRecordInput,
   type ExternalProviderSessionStatus,
-} from "../external-sessions.js";
+} from "../../external/external-sessions.js";
 import {
   runExternalCommand,
   type ExternalCommandRunner,
-} from "../runtime/external-command.js";
-import { asRecord, directString, errorMessage } from "../shared.js";
+} from "../../runtime/external-command.js";
+import { asRecord, directString, errorMessage } from "../../shared.js";
 import { deliverToClaudeInbox, type ClaudeInboxDeliveryOptions } from "./claude-inbox-delivery.js";
 import { claudeCommandEnvironment, normalizeClaudeStreamRecord } from "./claude.js";
 

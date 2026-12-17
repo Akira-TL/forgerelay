@@ -2,8 +2,8 @@ import { z } from "zod";
 import {
   externalProviderSessionInputSchemas,
   type ExternalProviderSessionOperationInput,
-} from "./external-session-schema.js";
-import { MAX_SUBAGENT_RUN_EVENT_READ_LIMIT } from "./run-events.js";
+} from "../external/external-session-schema.js";
+import { MAX_SUBAGENT_RUN_EVENT_READ_LIMIT } from "../events/run-events.js";
 
 export type SubagentSessionCapabilityInput =
   | {

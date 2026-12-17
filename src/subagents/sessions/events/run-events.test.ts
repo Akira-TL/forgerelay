@@ -11,7 +11,7 @@ import {
   readSubagentRunEvents,
   SubagentRunEventStore,
 } from "./run-events.js";
-import { SubagentSessionStore, type SubagentSession } from "./store.js";
+import { SubagentSessionStore, type SubagentSession } from "../store.js";
 
 async function stateDir(t: TestContext): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "forgerelay-subagent-run-events-test-"));

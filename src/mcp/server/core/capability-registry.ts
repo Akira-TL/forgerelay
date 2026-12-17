@@ -2,7 +2,7 @@ import { z, type ZodType } from "zod";
 import {
   subagentSessionInputSchema,
   type SubagentSessionCapabilityInput,
-} from "../../../subagents/sessions/session-capability-schema.js";
+} from "../../../subagents/sessions/capability/session-capability-schema.js";
 import type { ProjectContext } from "../../../workspaces/state/project-context.js";
 import {
   MAX_CODE_INTELLIGENCE_RESULT_LIMIT,

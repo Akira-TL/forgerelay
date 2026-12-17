@@ -2,15 +2,15 @@ import type {
   SubagentProviderAdapter,
   SubagentRunInput,
   SubagentRunResult,
-} from "../contract.js";
+} from "../../contract.js";
 import {
   runExternalCommand,
   type ExternalCommandRunner,
-} from "../runtime/external-command.js";
-import { removeForgeRelayNodeModulesBinFromPath } from "../path.js";
+} from "../../runtime/external-command.js";
+import { removeForgeRelayNodeModulesBinFromPath } from "../../path.js";
 import { ClaudeExternalProviderSessions } from "./claude-external-sessions.js";
-import type { SubagentRunEvent, SubagentRunEventSink } from "../run-events.js";
-import { asRecord, directString, requireFinalResponse } from "../shared.js";
+import type { SubagentRunEvent, SubagentRunEventSink } from "../../events/run-events.js";
+import { asRecord, directString, requireFinalResponse } from "../../shared.js";
 
 export class ClaudeSubagentAdapter implements SubagentProviderAdapter {
   readonly provider = "claude" as const;

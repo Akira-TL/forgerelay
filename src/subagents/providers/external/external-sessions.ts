@@ -1,5 +1,5 @@
-import type { SubagentProvider } from "../profiles.js";
-import type { SubagentRunEvent } from "./run-events.js";
+import type { SubagentProvider } from "../../profiles.js";
+import type { SubagentRunEvent } from "../events/run-events.js";
 
 export const EXTERNAL_PROVIDER_SESSION_ACCESS_LEVELS = ["off", "read", "write"] as const;
 

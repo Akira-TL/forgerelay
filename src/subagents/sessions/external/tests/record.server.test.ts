@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { openDatabase } from "../../../runtime/state/db/client.js";
-import type { SubagentProvider } from "../../profiles.js";
+import { openDatabase } from "../../../../runtime/state/db/client.js";
+import type { SubagentProvider } from "../../../profiles.js";
 import type {
   ExternalProviderSessionCapability,
   ExternalProviderSessionRecord,
   ExternalProviderSessionRecordEntry,
   ExternalProviderSessionRecordInput,
-} from "../../providers/external-sessions.js";
-import { activityEventsForTool, readActivityAuditSnapshot } from "../mcp/activity-audit-test-support.js";
+} from "../../../providers/external/external-sessions.js";
+import { activityEventsForTool, readActivityAuditSnapshot } from "../../mcp/activity-audit-test-support.js";
 import type { ExternalProviderSessionPort } from "../external-sessions.js";
-import { EXTERNAL_PROVIDER_SESSION_RECORD_BOUNDS } from "./record.js";
+import { EXTERNAL_PROVIDER_SESSION_RECORD_BOUNDS } from "../operations/record.js";
 import {
   externalSessionServerFixture,
   openFixtureWorkspace,
