@@ -160,9 +160,59 @@
 
 实验中还观察到 **`/proc/locks` 的一个盲区**：`flock` 命令加锁后其父进程被杀，锁随继承的文件描述符留在子进程 `sleep` 中，第二个续接仍然冲突，但 `/proc/locks` 已不再列出这条锁。Linux 内核在加锁进程已退出（或其 PID 在观察者的 PID 命名空间中不可见）时不显示该条记录（Linux `fs/locks.c` 的 `locks_show` 在转换后的 PID 为 0 时跳过，与实验现象一致）。Codex 在自己的进程中持锁，Rust 标准库默认以 `O_CLOEXEC` 打开文件（推断：锁描述符不会被它启动的命令继承），正常情况下记录可见；但在“加锁进程已退出而描述符被继承”或“持锁进程位于观察者看不到的 PID 命名空间”时，`/proc/locks` 的“无记录”不能证明未被持有。因此 `/proc/locks` 只作为预检，执行时的写锁冲突仍是最终仲裁。
 
+## 2026-12-17 真实提供方验收（Codex）
+
+对应议题 #351 中 Codex 的部分。以真实的 Codex CLI 0.177.3，通过 `127.0.0.1:7678` 调试实例的真实 HTTP、OAuth、MCP 路径调用 `subagent.session`，检验外部 provider 会话在真实路径上的表现。
+
+**环境与隔离。**
+
+- ForgeRelay 取 `main`（`92acbf1f6`）加本次修复，以 `src/cli.ts serve` 启动；配置目录与状态目录都在 `.forgerelay-debug/` 下的临时目录中，配置为 `subagents: true`、`externalProviderSessions.codex = "write"`。调试实例的环境里设置了临时 `CODEX_HOME`，未连接 7676 实例。
+- 临时 `CODEX_HOME` 中的 `config.toml` 把模型请求指向本机的假 Responses 端点：它只记录请求（含 `session_id` 请求头，即线程 ID，以及最后一条用户消息），返回一个最小的合法 SSE 回复；最后一条用户消息含特定标记时挂起不响应，用来制造持锁的 `codex exec`。
+- 守护进程为自己启动的 `codex app-server --listen unix://`。Codex 把控制套接字建在 `/tmp/codex-daemon-<uid>/<哈希>`，`$CODEX_HOME/app-server-control/app-server-control.sock` 是指向它的符号链接；哈希随 `CODEX_HOME` 不同，因此与用户守护进程的套接字路径不同，两者互不可见。“守护进程加载线程”由一个经 `codex app-server proxy` 调用 `thread/resume` 并保持连接的客户端完成。
+- 调试实例的 `CODEX_COMMAND` 指向一个包装脚本：记录每次调用的参数后原样执行真实的 `codex`，不改 `CODEX_HOME`。下文“调用记录”即来自它。竞争实验中它在执行 `exec` 前等待 5 秒。
+- 前后对比用户 `~/.codex/thread-writer-locks` 与 `~/.codex/sessions` 的文件列表（只列文件名），两者完全相同。
+
+**1. 发现。** 三个线程 T1、T2、T3 由 `codex exec` 建出，T1 由自己的守护进程加载。`discover` 返回三个线程：T1 为 `held: true`、`status: idle`，不带 `providerStatus`；T2、T3 为 `held: false`、`status: idle`、`providerStatus: notLoaded`。另以挂起的 `codex exec resume` 持有 T2 时，T2 为 `held: true`、`status: unknown`、`providerStatus: writerLocked`，`/proc/locks` 中有该锁文件 inode 对应的 `FLOCK ADVISORY WRITE` 记录，PID 为持锁的 `codex`。与文档一致。`codex exec` 建出的线程没有名称，结果中不带 `name`。
+
+**2. 投递。**
+
+- 对守护进程已加载、空闲的 T1 投递：`outcome: delivered`。调用记录依次为 `app-server proxy`（核心的发现）、`--version`、`app-server proxy`（投递前的持有判定）、`queue --thread=<T1> --message=<文本>`、`app-server proxy`（投递后的观察），没有 `--resume`。约 0.1 秒内假端点收到一次 `session_id` 为 T1、最后一条用户消息为投递文本的请求：空闲线程立即开始处理队列消息。第一次投递的 `observed` 为 `held: true, status: busy`（回合进行中），第二次为 `idle`（假端点回复快，回合已结束），两者都是观察时点的真实状态。
+- 对未加载的 T2 投递：`subagent.external_session_not_held`，调用记录中没有 `queue`。与文档一致。
+
+**3. `codex queue` 对未接入守护进程的会话。**
+
+- T2 由挂起的 `codex exec resume` 持有、守护进程未加载时，直接执行 `codex queue --thread=<T2> --message=…`：**退出码 0**，标准输出 `Queued message <消息 ID> for thread <T2>.`。消息写入 `$CODEX_HOME/queue_1.sqlite` 的 `queued_items`，持有线程的 `codex exec` 没有处理它（假端点没有收到）。
+- T2 由 `codex --no-daemon resume <T2>`（伪终端中的 TUI，进程自己持有写锁）持有时结果相同：退出码 0，消息留在持久队列，TUI 没有处理。
+- 持久队列中的消息会在之后某个进程续接该线程时被取出：结束上述 `codex exec` 后再执行一次 `codex exec resume <T2> <提示词>`，它先完成自己的回合，随后为排队的消息开启新回合，接着进程退出，这个回合记为 `turn_aborted`，没有发出模型请求；消息已从队列删除，只留在会话记录中。
+- 结论：`codex queue` 的退出码 0 只表示消息进入了持久队列，不表示持有者会处理它。只有守护进程加载的线程才会立即处理。ForgeRelay 投递前要求守护进程已加载该线程，这一步是必要的；去掉它会把留在队列中的消息报告为 `delivered`。
+- 经 ForgeRelay 对这类线程投递：发现结果为 `held: true`（`writerLocked`），投递返回 `subagent.external_session_not_held`，没有调用 `codex queue`。修复前错误信息写的是 “is not held by another process”，与发现结果矛盾（见下文“发现的缺陷”）。
+
+**4. 绑定与续接。**
+
+- 对未被持有、写锁空闲的 T3 执行 `bind`：成功，创建 idle 的 Subagent Session，`externalProviderSessionId` 为 T3。随后 `resume` 的调用记录为 `app-server proxy`、`--version` 两次、`exec --json --sandbox workspace-write --cd <Workspace> --config approval_policy="never" resume <T3>`；假端点收到一次 `session_id` 为 T3、内容为本次提示词的请求，Run 为 `succeeded`，T3 的会话记录中出现提示词与回复，会话文件总数不变（没有派生副本），Session 的 `providerSessionId` 仍为 T3。修复 stdin 缺陷之前，这次 Run 一直停在 `running`（见下文）。
+- 另一个 `codex exec resume <T3>` 挂起持锁时 `resume`：复查即拒绝，`subagent.external_session_held`（“… is held by another process (status unknown) and cannot be resumed. Nothing was started.”），调用记录只有 `app-server proxy` 与 `--version`，ForgeRelay 没有执行 `exec`。
+- 执行时仲裁：让包装脚本在 `exec` 前等待 5 秒，复查通过后、真正执行前启动另一个挂起的 `codex exec resume <T3>` 抢先持锁。ForgeRelay 只执行了一次 `exec`，Run 为 `failed`；交付记录为 `errorCode: "subagent.external_session_held"`，错误信息为 `subagent.external_session_held: Codex refused to resume thread <T3> because another Codex process holds its thread writer lock; nothing was run. Codex reported: Error: thread/resume: thread/resume failed: thread <T3> already has an active writer (code -32600)`；`subagent_result` Activity 的结果中带同一 `errorCode`。假端点没有收到这次提示词，T3 的会话记录中也没有；会话文件总数不变，Session 的 `providerSessionId` 不变。与文档一致。
+- 预检：挂起的 `codex exec resume <T2>` 持锁期间 `bind` T2，`/proc/locks` 中有该锁文件 inode 的记录，绑定返回 `subagent.external_session_held`（“… (status unknown) and cannot be bound”）；持有者退出后再绑定成功。守护进程加载的 T1 绑定同样被拒绝，状态为 `idle`。
+
+**5. 守护进程未运行。** 停止自己的守护进程后（Codex 删除了套接字与符号链接），`discover`、`bind`、已绑定 Session 的 `resume` 与 `deliver` 都返回 `subagent.external_session_holder_unknown`，错误信息保留 `codex app-server proxy` 的原文（`failed to connect to socket at <CODEX_HOME>/app-server-control/app-server-control.sock … No such file or directory`）。每次调用只执行了一次 `app-server proxy`，没有退回到只看写锁，`codex app-server proxy` 也没有自行启动守护进程。与文档一致。
+
+**发现的缺陷（已修复）。**
+
+- `runExternalCommand`（`src/subagents/providers/runtime/external-command.ts`）从不把 `request.stdin` 写入子进程，也不关闭标准输入。Codex、Claude Code、OpenCode 的适配器都通过标准输入传提示词，于是 `codex exec … resume <id>` 输出 “Reading prompt from stdin...” 后一直等待，Run 停在 `running`；同一命令在标准输入关闭时立即发出模型请求。Claude 验收中发现了同一缺陷并已修复（提交 `69be4bc4e`），本分支直接拣选该提交，修复后 `resume` 成功。
+- 投递的 `subagent.external_session_not_held` 丢掉了适配器给出的原因，一律写 “is not held by another process”。被守护进程之外的写入者持有的 Codex 线程在发现结果中是 `held: true`，投递却报告“没有进程持有”。现在错误码不变，错误信息改为附上适配器原因，例如 “cannot receive a delivery: Codex thread <id> is not loaded by the local Codex app-server daemon.”。
+
+**与文档不一致之处。** 除上面两个缺陷外，实测行为与 `docs/reference/external-provider-sessions.md` 的 Codex 一节一致。
+
+**值得产品判断的观察（未改动）。**
+
+- 发现结果的 `held` 与投递的可达性不是一回事：`held: true`、`providerStatus: writerLocked` 的线程不能投递。Host 只能从 `providerStatus` 区分。是否在发现结果中直接标明“可投递”，属于产品决定。
+- 他人留在持久队列中的消息会被 ForgeRelay 自己的 `codex exec resume` 取出：已绑定 Session 的执行完成本次回合后，Codex 会为排队消息开启新回合并随进程退出而中止，消息从队列中消失，只留在会话记录中。
+
 ## 仍无法确认的事项
 
-1. VS Code 扩展是否使用与终端相同的 `CODEX_HOME`。若扩展设置了不同的 `CODEX_HOME`，它的线程与锁都在另一个命名空间，方案 A、B1 都看不到。
+1. VS Code 扩展是否使用与终端相同的 `CODEX_HOME`：本机只读观察（2026-12-17）到扩展自带的 `codex` 进程环境中没有 `CODEX_HOME`，打开的是 `~/.codex` 下的数据库，与终端的默认值相同；用户在扩展中另设 `CODEX_HOME` 的情况未验证，那时它的线程与锁在另一个命名空间，方案 A、B1 都看不到。
 2. macOS 与 Windows 上的预检手段未实测（B2、B3）；`flock` 在网络文件系统上的行为未调研。
 3. OpenCode 1.18.34 两个进程并发在同一会话上跑回合的实际后果（交错写入）是由源码推断，未实验。
 4. Conductor、Sculptor、Terragon、Crystal、Zed ACP 客户端未调研；`codex-acp` 的冲突行为只来自 compozy 的记录。
+5. 守护进程已加载、正在执行回合（`busy`）的线程收到 `codex queue` 后，是否在安全点处理队列消息：验收只覆盖了空闲线程（立即处理）。
+6. 编辑器扩展自带的 app-server 加载的线程收到 `codex queue` 后的行为未实测；推断与 `--no-daemon` 的 TUI 相同，消息只进入持久队列。

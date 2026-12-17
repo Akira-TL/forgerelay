@@ -258,11 +258,11 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 
 ### 投递
 
-- 投递前再取一次持有状态；守护进程没有加载该线程时抛出 `ExternalProviderSessionNotHeldError`，核心返回 `subagent.external_session_not_held`，错误信息写明该线程未被本机 Codex app-server 守护进程加载。
+- 投递前再取一次持有状态；守护进程没有加载该线程时抛出 `ExternalProviderSessionNotHeldError`，核心返回 `subagent.external_session_not_held`，错误信息写明该线程未被本机 Codex app-server 守护进程加载。被守护进程之外的写入者持有的线程（发现结果为 `held: true`、`providerStatus: writerLocked`）同样如此。这一步是必要的：2026-12-17 实测，`codex queue` 对守护进程未加载的线程（包括被 `codex exec` 或 `--no-daemon` 的 TUI 持有的线程）也以退出码 0 接受消息，但消息只进入持久队列，持有者不会处理，要等之后某个进程续接该线程时才被取出。
 - 投递命令为 `codex queue --thread=<线程 ID> --message=<文本>`。使用 `--name=value` 形式，使以 `-` 开头的消息不会被解析成选项。**从不传 `--resume`**：该选项会在线程未加载时让守护进程续接它，等同于成为写入者。
 - 消息通过命令行参数传递，因此受操作系统参数长度限制：非 Windows 平台 `--message=<文本>` 超过 131,000 字节、Windows 超过 30,000 个字符时直接返回 `unsupported` 并说明原因，不调用 `codex queue`（Linux 单个参数上限为 128 KiB）。
 - 结果映射：
-  - 退出码 0：`delivered`，表示 Codex 已把消息放入该线程的队列（底层为 `thread/queue/add`），忙碌的线程在安全点处理；不表示已处理。Codex 适配器不会报告 `held`。
+  - 退出码 0：`delivered`，表示 Codex 已把消息放入该线程的队列（底层为 `thread/queue/add`）；不表示已处理。实测空闲线程立即开始处理；忙碌线程的处理时机未实测。Codex 适配器不会报告 `held`。
   - 退出码 2 且标准错误以 `error:` 开头（命令行解析错误，例如 0.149.0 以前没有 `queue` 子命令的 Codex）：`unsupported`。
   - 其他非零退出码：`refused`，`reason` 为去掉 `WARNING:` 行和 `Error:` 前缀后的标准错误，例如 “No active session found matching '…'” 或 “thread/queue/add failed: …”；没有输出时为退出码说明。
   - 命令无法启动或被信号终止：`unsupported`，原因附带原始错误。
@@ -276,5 +276,7 @@ Cursor（`cursor-agent acp`）与 Copilot（`copilot --acp`）的适配器不声
 
 ### 尚未验证
 
-- 对守护进程已加载的真实线程执行 `codex queue` 后，空闲线程是否立即开始处理队列消息。
-- VS Code 扩展是否与终端使用同一个 `CODEX_HOME`；若不同，它持有的线程不在预检与仲裁的范围内。
+- 守护进程已加载、正在执行回合的线程收到 `codex queue` 后是否在安全点处理（空闲线程已于 2026-12-17 实测为立即处理）。
+- 用户在 VS Code 扩展中另设 `CODEX_HOME` 时，它持有的线程不在预检与仲裁的范围内；本机观察到扩展未设置 `CODEX_HOME`、使用 `~/.codex`，与终端一致。
+
+真实路径上的验收记录见 `docs/reference/research/2026-12-provider-session-holder-detection.md` 的“2026-12-17 真实提供方验收（Codex）”。
