@@ -33,6 +33,8 @@ export const runExternalCommand: ExternalCommandRunner = async (
     windowsHide: true,
   });
   assertPipedChild(child);
+  child.stdin.on("error", () => undefined);
+  child.stdin.end(request.stdin ?? "");
 
   let stdout = "";
   let stderr = "";

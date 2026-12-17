@@ -135,3 +135,28 @@ test("Claude events stream from a real child process before it exits", async (t)
   assert.equal(result.finalResponse, "done");
   assert.equal(events.length, 6);
 });
+
+test("Claude receives the prompt on standard input from a real child process", { timeout: 10_000 }, async (t) => {
+  if (process.platform === "win32") {
+    t.skip("fake executable uses a POSIX shebang");
+    return;
+  }
+  const root = await mkdtemp(join(tmpdir(), "forgerelay-claude-stdin-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fake = join(root, "claude");
+  await writeFile(fake, [
+    `#!${process.execPath}`,
+    "let input = '';",
+    "process.stdin.setEncoding('utf8');",
+    "process.stdin.on('data', (chunk) => { input += chunk; });",
+    "process.stdin.on('end', () => {",
+    "  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false,",
+    "    session_id: '5f3c2a10-8d4e-4b6a-9c71-2e0f4d8b7a63', result: `prompt:${input}` }) + '\\n');",
+    "});",
+  ].join("\n"));
+  await chmod(fake, 0o755);
+
+  const adapter = new ClaudeSubagentAdapter(undefined, { ...process.env, CLAUDE_COMMAND: fake });
+  const result = await adapter.run({ prompt: "continue the review", workspace: root });
+  assert.equal(result.finalResponse, "prompt:continue the review");
+});
