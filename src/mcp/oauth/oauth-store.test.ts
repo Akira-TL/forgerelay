@@ -66,6 +66,8 @@ async function testDatabaseConfiguration(stateDir: string): Promise<void> {
       { version: 19, name: "file-backed-bash-metadata" },
       { version: 20, name: "subagent-run-events" },
       { version: 21, name: "subagent-session-external-provider-binding" },
+      { version: 22, name: "activity-host-turn-sequence" },
+      { version: 23, name: "activity-host-turn-checkpoint-anchors" },
     ]);
   } finally {
     database.close();
