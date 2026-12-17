@@ -10,7 +10,7 @@ export type SubagentRunEventSink = (event: SubagentRunEvent) => void;
 
 const RUN_EVENT_SUPPORT: Readonly<Record<SubagentProvider, boolean>> = {
   codex: false,
-  claude: false,
+  claude: true,
   opencode: false,
   pi: false,
   cursor: false,

@@ -262,7 +262,8 @@ assert.deepEqual(
   [
     "--print",
     "--output-format",
-    "json",
+    "stream-json",
+    "--verbose",
     "--dangerously-skip-permissions",
     "--model",
     "claude-sonnet-4-5",

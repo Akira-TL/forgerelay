@@ -9,6 +9,7 @@ export interface ExternalCommandRequest {
   signal?: AbortSignal;
   stdin?: string;
   label: string;
+  onStdoutLine?: (line: string) => void;
 }
 
 export interface ExternalCommandResult {
@@ -35,8 +36,19 @@ export const runExternalCommand: ExternalCommandRunner = async (
 
   let stdout = "";
   let stderr = "";
+  let pendingLine = "";
+  const onStdoutLine = request.onStdoutLine;
   child.stdout.on("data", (chunk: Buffer) => {
-    stdout += chunk.toString("utf8");
+    const text = chunk.toString("utf8");
+    stdout += text;
+    if (!onStdoutLine) return;
+    const lines = (pendingLine + text).split(/\r?\n/);
+    pendingLine = lines.pop() ?? "";
+    for (const line of lines) onStdoutLine(line);
+  });
+  child.stdout.once("end", () => {
+    if (onStdoutLine && pendingLine) onStdoutLine(pendingLine);
+    pendingLine = "";
   });
   child.stderr.on("data", (chunk: Buffer) => {
     stderr += chunk.toString("utf8");
