@@ -3,11 +3,13 @@ import type { CapabilityRegistryDependencies } from "../../../mcp/server/core/ca
 import type { ServerConfig } from "../../../runtime/config/config.js";
 import { SubagentSessionCapability } from "../capability.js";
 import type { SubagentProviderRunner } from "../execution.js";
+import type { ExternalProviderSessionPort } from "../external-sessions.js";
 import type { SubagentRunSummary } from "../store.js";
 
 export interface SubagentMcpRuntimeOptions {
   subagentProviderRunner?: SubagentProviderRunner;
   subagentOwnerAlive?: (run: SubagentRunSummary) => boolean;
+  externalProviderSessionPort?: ExternalProviderSessionPort;
 }
 
 export interface SubagentMcpRuntime {
@@ -24,6 +26,7 @@ export function createSubagentMcpRuntime(
     ? new SubagentSessionCapability(config, activityLifecycle, {
         providerRunner: options.subagentProviderRunner,
         ownerAlive: options.subagentOwnerAlive,
+        externalProviderSessionPort: options.externalProviderSessionPort,
       })
     : undefined;
   return {

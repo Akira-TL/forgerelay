@@ -1,4 +1,8 @@
 import { z, type ZodType } from "zod";
+import {
+  externalProviderSessionInputSchemas,
+  type ExternalProviderSessionOperationInput,
+} from "../../../subagents/sessions/external-session-schema.js";
 import type { ProjectContext } from "../../../workspaces/state/project-context.js";
 import {
   MAX_CODE_INTELLIGENCE_RESULT_LIMIT,
@@ -211,7 +215,8 @@ export type SubagentSessionCapabilityInput =
     }
   | {
       operation: "list";
-    };
+    }
+  | ExternalProviderSessionOperationInput;
 
 export interface CapabilityRegistryDependencies {
   inspectHooks: (workspaceRoot: string) => Promise<{
@@ -535,6 +540,7 @@ export function createCapabilityRegistry(
       sessionId: z.string().min(1),
     }).strict(),
     z.object({ operation: z.literal("list") }).strict(),
+    ...externalProviderSessionInputSchemas,
   ]);
   const codeIntelligenceInput = z.discriminatedUnion("operation", [
     z.object({ operation: z.literal("definition"), ...positionInput }).strict(),

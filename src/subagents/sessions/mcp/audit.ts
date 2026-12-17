@@ -33,6 +33,7 @@ export function capabilityActivityAuditRequest(input: CapabilityRunOperationInpu
     arguments: {
       operation: argumentsValue.operation,
       ...(typeof argumentsValue.target === "string" ? { target: argumentsValue.target } : {}),
+      ...(typeof argumentsValue.provider === "string" ? { provider: argumentsValue.provider } : {}),
       ...(typeof argumentsValue.sessionId === "string" ? { sessionId: argumentsValue.sessionId } : {}),
       ...(typeof argumentsValue.model === "string" ? { model: argumentsValue.model } : {}),
       ...(typeof argumentsValue.thinking === "string" ? { thinking: argumentsValue.thinking } : {}),
@@ -140,6 +141,7 @@ function summarizeExternalMcpCapabilityResult(result: Record<string, unknown>): 
 }
 
 function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Record<string, unknown> {
+  if (result.operation === "discover") return summarizeExternalProviderSessionDiscovery(result);
   const summary: Record<string, unknown> = { operation: result.operation };
   const session = isAuditRecord(result.session) ? result.session : undefined;
   if (session) {
@@ -169,4 +171,21 @@ function summarizeSubagentCapabilityResult(result: Record<string, unknown>): Rec
     });
   }
   return summary;
+}
+
+function summarizeExternalProviderSessionDiscovery(result: Record<string, unknown>): Record<string, unknown> {
+  const sessions = Array.isArray(result.sessions) ? result.sessions : [];
+  return {
+    operation: result.operation,
+    provider: result.provider,
+    access: result.access,
+    sessions: sessions.flatMap((entry) => {
+      if (!isAuditRecord(entry)) return [];
+      return [{
+        providerSessionId: entry.providerSessionId,
+        held: entry.held,
+        status: entry.status,
+      }];
+    }),
+  };
 }

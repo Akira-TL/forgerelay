@@ -22,14 +22,15 @@ name = subagent.session
 action = run
 ```
 
-当前支持六个 operation：
+当前支持七个 operation：
 
 - `start`：创建 Subagent Session，并立即启动第一个 Subagent Run；
 - `resume`：在支持真实 continuation 的 provider 上继续现有 Session；
 - `status`：读取当前 Workspace 中一个 Session 的协调状态；
 - `list`：列出当前 Workspace 拥有的 Session 摘要；
 - `stop`：取消当前 active Run，但保留 Session；
-- `delete`：显式删除 idle Session 的 ForgeRelay coordination state。
+- `delete`：显式删除 idle Session 的 ForgeRelay coordination state；
+- `discover`：列出当前 Workspace 内某个 provider 的 External Provider Session（外部 provider 会话）。
 
 `subagent.session` 不支持 `batch.execute`。
 
@@ -100,6 +101,35 @@ Session 返回中会给出 `continuationSupported` 与 `resumable`；`open_works
 `stop` 只取消当前 active Run，并等待 provider execution 真正观察取消后才返回。取消完成后 Run 状态为 `cancelled`，Session 回到 `idle`；如果已有 provider continuation identity，之后仍可 `resume`。对 idle Session 调用 `stop` 是幂等的。
 
 `delete` 只允许 idle Session。它只删除 ForgeRelay 的 Session mapping 和尚未领取的 delivery mailbox，不删除或修改 Claude Code、Codex、OpenCode、Pi、Cursor/Copilot 等 provider-native conversation/session history。ForgeRelay 不自动清理 Subagent Session；只有显式 `delete` 才删除协调状态。
+
+## discover：外部 provider 会话
+
+External Provider Session 是 provider 自己保存、但不是 ForgeRelay 创建的会话，例如用户在终端或桌面端打开的 Claude Code 会话。只有用户在配置中把该 provider 的 `externalProviderSessions.<provider>` 设为 `read` 或 `write` 后才能发现；默认 `off`。
+
+```json
+{
+  "operation": "discover",
+  "provider": "claude"
+}
+```
+
+返回 `provider`、生效的 `access` 级别和 `sessions` 列表。每个条目包含：
+
+- `providerSessionId`：provider 自己的会话 ID；
+- `name`（provider 提供时）、`cwd`：会话名称与工作目录；
+- `held`：当前是否有其他进程持有该会话；
+- `status`：`busy`、`idle` 或 `unknown`，provider 的原始状态值不属于前两者时另给 `providerStatus`；
+- `startedAt`（provider 提供时）。
+
+只返回工作目录位于当前 Workspace 内的会话；复合 Workspace 需指定成员，按成员各自判定。`held` 与 `status` 是调用时的即时观察，不写入 Subagent Session，下一次操作前需要重新 `discover`。`discover` 不创建 Subagent Session，也不在 `list` 中出现。
+
+错误：
+
+- `subagent.external_session_unsupported`：该 provider 不支持发现外部会话（当前只有 Claude Code 支持）；不要把它当作“没有会话”。
+- `subagent.external_session_disabled`：该 provider 的设置为 `off`。告知用户需要在 ForgeRelay 用户配置中开启，不要自行修改配置。
+- `subagent.external_session_holder_unknown`：无法判定会话是否被持有，本次发现被拒绝。
+
+被持有的会话属于正在使用它的进程。不要通过 `bash` 对它执行 `claude --resume` 等续接命令，这会让两个进程同时写同一会话历史。
 
 ## 后台完成与结果交付
 

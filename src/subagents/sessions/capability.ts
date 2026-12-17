@@ -11,6 +11,8 @@ import { isSubagentProvider, type SubagentProvider } from "../profiles.js";
 import type { SubagentRunInput, SubagentRunResult } from "../providers/contract.js";
 import { subagentProviderContinuationSupported } from "../providers/continuation.js";
 import { SubagentDeliveryMailbox, type SubagentDelivery } from "./delivery-mailbox.js";
+import { isExternalProviderSessionOperation } from "./external-session-schema.js";
+import { ExternalProviderSessionOperations, type ExternalProviderSessionPort } from "./external-sessions.js";
 import {
   executeSubagentRun,
   type SubagentProviderRunner,
@@ -28,6 +30,7 @@ import type { SubagentRunSummary, SubagentSession } from "./store.js";
 export interface SubagentSessionCapabilityOptions {
   providerRunner?: (provider: SubagentProvider, input: SubagentRunInput) => Promise<SubagentRunResult>;
   ownerAlive?: (run: SubagentRunSummary) => boolean;
+  externalProviderSessionPort?: ExternalProviderSessionPort;
 }
 
 interface ActiveSubagentRun {
@@ -41,6 +44,7 @@ export class SubagentSessionCapability {
   private readonly providerRunner: SubagentProviderRunner;
   private readonly ownerAliveOverride?: (run: SubagentRunSummary) => boolean;
   private readonly activeRuns = new Map<string, ActiveSubagentRun>();
+  private readonly externalSessions: ExternalProviderSessionOperations;
 
   constructor(
     private readonly config: ServerConfig,
@@ -50,6 +54,7 @@ export class SubagentSessionCapability {
     this.mailbox = new SubagentDeliveryMailbox(config.stateDir);
     this.providerRunner = options.providerRunner ?? defaultProviderRunner;
     this.ownerAliveOverride = options.ownerAlive;
+    this.externalSessions = new ExternalProviderSessionOperations(config, options.externalProviderSessionPort);
   }
 
   async run(
@@ -62,6 +67,9 @@ export class SubagentSessionCapability {
         "capability_unavailable",
         "subagent.session requires a filesystem-backed Workspace.",
       );
+    }
+    if (isExternalProviderSessionOperation(input)) {
+      return { value: await this.externalSessions.run(input, { workspaceRoot: context.workspaceRoot }) };
     }
     const manager = new SubagentSessionManager(this.config, {
       launch: (request) => this.launch(request),
