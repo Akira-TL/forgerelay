@@ -27,7 +27,7 @@ Claude 以 `--print --output-format stream-json --verbose` 运行。每一行 JS
 | `result` 且为错误结果 | `error` |
 | `system`、`thinking` 块和其他记录 | 不产出事件 |
 
-最终回复和 provider 会话 ID 仍从同一输出中的 `result` 与 `session_id` 读取。适配器测试使用两份输出：`claude-stream-auth-error.jsonl` 是 Claude Code 2.1.311 的真实录制（未登录时的失败运行，`system/init` 记录已删去本机路径、插件和技能等无关字段）；`claude-stream-tool-run.jsonl` 按相同记录结构编写，覆盖工具调用、工具结果和最终回复。
+最终回复和 provider 会话 ID 仍从同一输出中的 `result` 与 `session_id` 读取。适配器测试使用两份输出：`claude-stream-auth-error.jsonl` 是 Claude Code 2.1.311 的真实录制（未登录时的失败运行，`system/init` 记录已删去本机路径、插件和技能等无关字段）；`claude-stream-tool-run.jsonl` 是 Claude Code 2.1.311 以 `--print --output-format stream-json --verbose --dangerously-skip-permissions --model haiku` 运行的真实录制，覆盖思考块、一次成功的 Bash 调用、一次失败的 Read 调用和最终回复；录制后把工作目录替换为 `/tmp/claude-record`，`system/init` 只保留会话 ID、模型、权限模式、版本等字段并把工具列表缩减为 `Bash`、`Read`，思考块的签名替换为 `redacted`。真实输出中同一条助手消息的文本块与工具调用块分属不同的 `assistant` 记录，工具结果的 `content` 是字符串，失败结果没有 `<tool_use_error>` 包裹。
 
 其他 provider 当前声明为不产出结构化事件，读取时返回 `availability: "unavailable"` 和原因，而不是空列表。
 

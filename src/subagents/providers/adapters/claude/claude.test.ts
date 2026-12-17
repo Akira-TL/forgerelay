@@ -41,28 +41,33 @@ test("Claude stream-json tool run normalizes into provider-neutral events", asyn
   });
 
   assert.equal(result.finalResponse, "done");
-  assert.equal(result.providerSessionId, "5f3c2a10-8d4e-4b6a-9c71-2e0f4d8b7a63");
+  assert.equal(result.providerSessionId, "0e16a0be-9a06-47b4-9b2e-e455f579fa69");
   assert.equal(typeof calls[0]?.onStdoutLine, "function");
   assert.deepEqual(events, [
     { type: "message", role: "assistant", text: "Running the command first." },
     {
       type: "tool_call",
-      callId: "toolu_01",
+      callId: "toolu_01GWTcsxZQWAADVydScxAKsQ",
       name: "Bash",
-      input: { command: "echo recorded-output", description: "Print marker" },
+      input: { command: "echo recorded-output", description: "Echo recorded-output" },
     },
-    { type: "tool_result", callId: "toolu_01", isError: false, output: "recorded-output" },
+    {
+      type: "tool_result",
+      callId: "toolu_01GWTcsxZQWAADVydScxAKsQ",
+      isError: false,
+      output: "recorded-output",
+    },
     {
       type: "tool_call",
-      callId: "toolu_02",
+      callId: "toolu_01YTKZ5DdBnzR4ajpSpgmvFp",
       name: "Read",
       input: { file_path: "/tmp/claude-record/missing-file.txt" },
     },
     {
       type: "tool_result",
-      callId: "toolu_02",
+      callId: "toolu_01YTKZ5DdBnzR4ajpSpgmvFp",
       isError: true,
-      output: "<tool_use_error>File does not exist.</tool_use_error>",
+      output: "File does not exist. Note: your current working directory is /tmp/claude-record.",
     },
     { type: "message", role: "assistant", text: "done" },
   ]);
@@ -107,8 +112,9 @@ test("Claude events stream from a real child process before it exits", async (t)
     `const data = ${JSON.stringify(stdout)};`,
     `const gate = ${JSON.stringify(gate)};`,
     "const lines = data.split('\\n');",
-    "const head = lines.slice(0, 3).join('\\n') + '\\n';",
-    "const tail = lines.slice(3).join('\\n');",
+    "const split = lines.findIndex((line) => line.includes('\"tool_use\"')) + 1;",
+    "const head = lines.slice(0, split).join('\\n') + '\\n';",
+    "const tail = lines.slice(split).join('\\n');",
     "process.stdout.write(head.slice(0, 17));",
     "setTimeout(() => process.stdout.write(head.slice(17)), 20);",
     "const wait = setInterval(() => {",
