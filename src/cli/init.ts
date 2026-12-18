@@ -32,6 +32,9 @@ import {
   generalConfigDefinition,
 } from "../runtime/config/definition/general-config.js";
 import { configSchemaId } from "../runtime/config/definition/schema.js";
+import { resolveRuntimeConfigFacts } from "../runtime/config/config.js";
+import { renderNotices } from "./serve/startup-output.js";
+import { inspectInitNotices } from "./serve/startup-notices.js";
 import {
   classifyClientFacingBaseUrl,
   compactPublicBaseUrlConfig,
@@ -70,11 +73,26 @@ function validateSetupList(value: string | undefined): string | undefined {
   return value && parseSetupList(value).length > 0 ? undefined : "Enter at least one comma-separated value.";
 }
 
+async function showInitNotices(config: ForgeRelayUserConfig, version: string): Promise<void> {
+  let stateDir: string;
+  try {
+    stateDir = resolveRuntimeConfigFacts().stateDir;
+  } catch {
+    return;
+  }
+  const notices = await inspectInitNotices(stateDir, version, {
+    subagents: config.subagents === true,
+    externalProviderSessions: config.externalProviderSessions ?? {},
+  });
+  if (notices.length > 0) prompts.note(renderNotices(notices).join("\n"), "Notices");
+}
+
 export async function runInit({ force, advanced, version }: { force: boolean; advanced: boolean; version: string }): Promise<void> {
   const files = loadForgeRelayFiles();
   if (!force && !advanced && files.configExists && files.authExists) {
     prompts.log.info(`ForgeRelay is already configured at ${files.dir}`);
     prompts.log.info("Run `forgerelay init --force` to update it.");
+    await showInitNotices(files.config, version);
     return;
   }
 
@@ -374,6 +392,7 @@ export async function runInit({ force, advanced, version }: { force: boolean; ad
       ].join("\n"),
       "Owner password",
     );
+    await showInitNotices(config, version);
     prompts.outro("Run `forgerelay serve` to start the MCP server.");
   } catch (error) {
     if (error instanceof SetupCancelledError) {

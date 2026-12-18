@@ -124,7 +124,7 @@ const migrations: Migration[] = [
   },
 ];
 
-export function migrateDatabase(sqlite: Database.Database): void {
+export function migrateDatabase(sqlite: Database.Database): number[] {
   const migrate = sqlite.transaction(() => {
     sqlite.exec(`
       create table if not exists forgerelay_schema_migrations (
@@ -134,25 +134,40 @@ export function migrateDatabase(sqlite: Database.Database): void {
       );
     `);
 
-    const applied = new Set(
-      (
-        sqlite.prepare("select version from forgerelay_schema_migrations").all() as Array<{
-          version: number;
-        }>
-      ).map((row) => row.version),
-    );
+    const applied = appliedMigrationVersions(sqlite);
     const recordMigration = sqlite.prepare(
       "insert into forgerelay_schema_migrations (version, name, applied_at) values (?, ?, ?)",
     );
 
+    const executed: number[] = [];
     for (const migration of migrations) {
       if (applied.has(migration.version)) continue;
       migration.up(sqlite);
       recordMigration.run(migration.version, migration.name, new Date().toISOString());
+      executed.push(migration.version);
     }
+    return executed;
   });
 
-  migrate.immediate();
+  return migrate.immediate();
+}
+
+export function pendingMigrationVersions(sqlite: Database.Database): number[] {
+  const table = sqlite.prepare(
+    "select name from sqlite_master where type = 'table' and name = 'forgerelay_schema_migrations'",
+  ).get();
+  const applied = table ? appliedMigrationVersions(sqlite) : new Set<number>();
+  return migrations.map((migration) => migration.version).filter((version) => !applied.has(version));
+}
+
+function appliedMigrationVersions(sqlite: Database.Database): Set<number> {
+  return new Set(
+    (
+      sqlite.prepare("select version from forgerelay_schema_migrations").all() as Array<{
+        version: number;
+      }>
+    ).map((row) => row.version),
+  );
 }
 
 function migrateWorkspaceState(sqlite: Database.Database): void {

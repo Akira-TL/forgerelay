@@ -55,6 +55,9 @@ import { runRelayCommand } from "./cli/connect/relay.js";
 import { runSystemStatus } from "./cli/system/status.js";
 import { renderStartupOutput, resolveStartupStyle } from "./cli/serve/startup-output.js";
 import { buildStartupReport } from "./cli/serve/startup-report.js";
+import { inspectServeStartup, type ServeStartupInspection } from "./cli/serve/startup-notices.js";
+import { writeRunVersionRecord } from "./cli/serve/run-version-record.js";
+import { prepareStateDatabase } from "./runtime/state/db/client.js";
 import {
   assertSupportedNode,
   checkGitAvailable,
@@ -252,9 +255,13 @@ async function serve(
   const diagnostics = new RuntimeDiagnostics(config.stateDir);
   const stopObservingExit = observeRuntimeExit(diagnostics);
   diagnostics.record("runtime_started", { version: installedForgeRelayVersion(), reason: process.version });
+  const version = installedForgeRelayVersion();
   let server: ReturnType<typeof createServer>;
+  let startup: ServeStartupInspection;
   try {
+    const database = prepareStateDatabase(config.stateDir);
     server = createServer(config, { runtimeDiagnostics: diagnostics });
+    startup = await inspectServeStartup(config.stateDir, version, database, config);
   } catch (error) {
     diagnostics.record("runtime_start_failed", diagnosticError(error));
     stopObservingExit();
@@ -276,11 +283,19 @@ async function serve(
       return;
     }
     const report = buildStartupReport(config, {
-      version: installedForgeRelayVersion(),
+      version,
       subagentProviders,
       diagnosticsPath: diagnostics.path,
+      notices: startup.notices,
+      ...(startup.claudeAgentSdk ? { claudeAgentSdk: startup.claudeAgentSdk } : {}),
     });
     for (const line of renderStartupOutput(report, resolveStartupStyle(output))) console.log(line);
+    try {
+      writeRunVersionRecord(config.stateDir, version, startup.record);
+    } catch (recordError) {
+      const message = recordError instanceof Error ? recordError.message : String(recordError);
+      console.warn(`warning: could not record the running ForgeRelay version: ${message}`);
+    }
   });
 
   let shuttingDown = false;
