@@ -164,6 +164,13 @@ assert.equal(
   assert.ok(coloredNotices[0]?.includes(`${ESC}[33m`));
   assert.ok(coloredNotices[1]?.includes("•"));
   assert.equal(coloredNotices.some((line) => line.includes("warning:")), false);
+  const longWarning = renderStartupOutput(
+    report({ notices: [{ level: "warning", text: "Downgrade detected. ".repeat(10).trim() }] }),
+    { color: true, symbols: true },
+  );
+  const warningLines = longWarning.slice(longWarning.findIndex((line) => line.includes("Notices")) + 1);
+  assert.ok(warningLines.length > 1);
+  assert.ok(warningLines.every((line) => line.includes(`${ESC}[33m`)));
 }
 
 {

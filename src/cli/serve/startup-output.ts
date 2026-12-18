@@ -219,8 +219,8 @@ function renderNotice(
   const markerWidth = style.symbols ? 1 : notice.level.length + 1;
   const hang = " ".repeat(INDENT.length + markerWidth + 1);
   const [first = "", ...rest] = wrapText(notice.text, WRAP_WIDTH - hang.length);
-  const text = notice.level === "warning" ? paint("yellow", first) : first;
-  const lines = [`${INDENT}${marker} ${text}`, ...rest.map((line) => `${hang}${line}`)];
+  const tone = (line: string) => notice.level === "warning" ? paint("yellow", line) : line;
+  const lines = [`${INDENT}${marker} ${tone(first)}`, ...rest.map((line) => `${hang}${tone(line)}`)];
   for (const item of notice.items ?? []) {
     const [itemFirst = "", ...itemRest] = wrapText(item, WRAP_WIDTH - hang.length - 2);
     lines.push(`${hang}- ${itemFirst}`, ...itemRest.map((line) => `${hang}  ${line}`));
