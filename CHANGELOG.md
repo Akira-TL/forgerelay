@@ -4,6 +4,8 @@ All notable ForgeRelay changes are documented here.
 
 ## [Unreleased]
 
+## [1.4.0-beta.1] - 2026-12-18
+
 ### Added
 
 - 外部 provider 会话（External Provider Session）控制：`subagent.session` 新增 `discover`、`read`、`deliver`、`bind`、`stop_external`，按提供方用 `externalProviderSessions` 开启，取值 `off`（默认）、`read`、`write`。被其他进程持有的会话只接受投递和读取，不会被 ForgeRelay 续接；未被持有的会话可以绑定为 Subagent Session，之后沿用现有生命周期。决定与边界见 ADR-0010。
