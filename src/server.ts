@@ -40,6 +40,7 @@ import { hostContextDeliveryScopeId, hostConversationScopeId, type HostConversat
 import { mcpHandlerRequestContext, type McpHandlerRequestContext } from "./mcp/request-context.js";
 import { createActivityPanelApp } from "./mcp/panel/app.js";
 import { shutdownHttpServer } from "./mcp/server/transport/server-shutdown.js";
+import { renderStartupLines, writeStartupLines } from "./cli/serve/startup-output.js";
 import { formatPathForPrompt } from "./workspaces/resources/skills.js";
 import { WorkspaceTaskReminderTracker } from "./workspaces/tasks/workspace-task-reminders.js";
 import { WorkspaceTaskStore } from "./workspaces/tasks/workspace-tasks.js";
@@ -54,7 +55,7 @@ import {
 } from "./workspaces/presentation/workspace-presentation.js";
 import { formatAgentsPath, WorkspaceRegistry, type Workspace, type WorkspaceBootstrapComponent } from "./workspaces.js";
 import { summarizeSubagentProfile } from "./subagents/profiles.js";
-import { formatSubagentProviderAvailabilitySummary, type SubagentProviderAvailability } from "./subagents/providers/availability.js";
+import { type SubagentProviderAvailability } from "./subagents/providers/availability.js";
 import { createSubagentMcpRuntime, type SubagentMcpRuntimeOptions } from "./subagents/sessions/mcp/runtime.js";
 import { FORGERELAY_VERSION } from "./mcp/server/core/version.js";
 import { capabilityContextFor, requireCapabilityWorkspaceRoot, reviewWorkspaceChanges, runWorkspaceTasksCapability } from "./mcp/server/core/capability-support.js";
@@ -761,24 +762,15 @@ async function isMainModule(): Promise<boolean> {
 if (await isMainModule()) {
   const { app, config, close, subagentProviders } = createServer();
   const httpServer = app.listen(config.port, config.host, () => {
-    console.log(
-      `forgerelay listening on http://${config.host}:${config.port}/mcp`,
-    );
-    console.log(`allowed roots: ${config.allowedRoots.join(", ")}`);
-    console.log("auth: oauth owner-token flow required");
-    console.log(`logging: ${config.logging.level} ${config.logging.format}`);
-    console.log(`request logging: ${config.logging.requests ? "enabled" : "disabled"}`);
-    console.log(`asset logging: ${config.logging.assets ? "enabled" : "disabled"}`);
-    console.log(`trust proxy: ${config.logging.trustProxy ? "enabled" : "disabled"}`);
-    const artifactDownloadStatus = !config.artifactsEnabled
-      ? "disabled"
-      : isArtifactDownloadSupportedPlatform()
-        ? "enabled"
-        : `unsupported on ${process.platform}`;
-    console.log(`native artifact download: ${artifactDownloadStatus}`);
-    if (config.subagents) {
-      console.log(`subagent providers: ${formatSubagentProviderAvailabilitySummary(subagentProviders)}`);
-    }
+    writeStartupLines(renderStartupLines({
+      host: config.host,
+      port: config.port,
+      publicBaseUrl: config.publicBaseUrl,
+      allowedRoots: config.allowedRoots,
+      allowedHosts: config.allowedHosts,
+      logging: config.logging,
+      ...(config.subagents ? { subagentProviders } : {}),
+    }));
   });
 
   let shuttingDown = false;

@@ -26,7 +26,6 @@ import { runHooksCommand } from "./mcp/hooks/hook-cli.js";
 import { executeSubagentSession } from "./subagents/sessions/execution.js";
 import { SubagentDeliveryMailbox } from "./subagents/sessions/delivery-mailbox.js";
 import { SubagentSessionManager } from "./subagents/sessions/manager.js";
-import { formatSubagentProviderAvailabilitySummary } from "./subagents/providers/availability.js";
 import { parseSubagentRunArgs } from "./subagents/cli-target.js";
 import type { SubagentSession } from "./subagents/sessions/store.js";
 import {
@@ -54,6 +53,7 @@ import {
 import { parseServeCommandArgs } from "./cli/core/serve-options.js";
 import { runRelayCommand } from "./cli/connect/relay.js";
 import { runSystemStatus } from "./cli/system/status.js";
+import { renderStartupLines, writeStartupLines } from "./cli/serve/startup-output.js";
 import {
   assertSupportedNode,
   checkGitAvailable,
@@ -262,23 +262,18 @@ async function serve(
   }
   const { app, close, subagentProviders } = server;
   const httpServer = app.listen(config.port, config.host, () => {
-    console.log(
-      `forgerelay listening on http://${config.host}:${config.port}${publicEndpointUrl(config.publicBaseUrl, "mcp").pathname}`,
-    );
-    console.log(`client-facing base url: ${config.publicBaseUrl}`);
-    console.log(`allowed roots: ${config.allowedRoots.join(", ")}`);
-    console.log(`allowed hosts: ${config.allowedHosts.join(", ")}`);
-    if (config.allowedHosts.includes("*")) {
-      console.warn("warning: Host header allowlist is disabled because FORGERELAY_ALLOWED_HOSTS=*");
-    }
-    console.log("auth: Owner password approval required");
-    console.log(`command shell: ${formatCommandShellRuntime(config.commandShellRuntime)}`);
-    console.log(`runtime privilege: ${formatRuntimePrivilege(runtimePrivilege)}`);
-    console.log(`logging: ${config.logging.level} ${config.logging.format}`);
-    console.log(`runtime diagnostics: ${diagnostics.path}`);
-    if (config.subagents) {
-      console.log(`subagent providers: ${formatSubagentProviderAvailabilitySummary(subagentProviders)}`);
-    }
+    writeStartupLines(renderStartupLines({
+      host: config.host,
+      port: config.port,
+      publicBaseUrl: config.publicBaseUrl,
+      allowedRoots: config.allowedRoots,
+      allowedHosts: config.allowedHosts,
+      commandShell: formatCommandShellRuntime(config.commandShellRuntime),
+      runtimePrivilege: formatRuntimePrivilege(runtimePrivilege),
+      logging: config.logging,
+      diagnosticsPath: diagnostics.path,
+      ...(config.subagents ? { subagentProviders } : {}),
+    }));
   });
 
   let shuttingDown = false;
