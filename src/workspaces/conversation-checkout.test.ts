@@ -657,7 +657,7 @@ test("a checkout replaced by a file reports the filesystem error", async (t) => 
   const context = await fixture(t);
   const target = join(context.root, "file-target");
   await context.registry.openWorkspace(target, { conversationScopeId: "chat-1" });
-  await rm(target, { recursive: true, force: true });
+  await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await writeFile(target, "not a directory\n");
 
   await assert.rejects(
