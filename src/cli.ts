@@ -262,7 +262,19 @@ async function serve(
     throw error;
   }
   const { app, close, subagentProviders } = server;
-  const httpServer = app.listen(config.port, config.host, () => {
+  const failListen = (error: Error) => {
+    diagnostics.record("runtime_start_failed", diagnosticError(error));
+    console.error(`forgerelay could not listen on ${config.host}:${config.port}: ${error.message}`);
+    void close().catch(() => undefined).finally(() => {
+      runtimeLease.release();
+      process.exit(1);
+    });
+  };
+  const httpServer = app.listen(config.port, config.host, (error?: Error) => {
+    if (error) {
+      failListen(error);
+      return;
+    }
     const report = buildStartupReport(config, {
       version: installedForgeRelayVersion(),
       subagentProviders,

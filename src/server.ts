@@ -762,7 +762,12 @@ async function isMainModule(): Promise<boolean> {
 
 if (await isMainModule()) {
   const { app, config, close, subagentProviders } = createServer();
-  const httpServer = app.listen(config.port, config.host, () => {
+  const httpServer = app.listen(config.port, config.host, (error?: Error) => {
+    if (error) {
+      console.error(`forgerelay could not listen on ${config.host}:${config.port}: ${error.message}`);
+      void close().catch(() => undefined).finally(() => process.exit(1));
+      return;
+    }
     const report = buildStartupReport(config, { version: FORGERELAY_VERSION, subagentProviders });
     for (const line of renderStartupOutput(report, resolveStartupStyle(process.stdout))) console.log(line);
   });
