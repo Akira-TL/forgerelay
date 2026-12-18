@@ -16,6 +16,10 @@ All notable ForgeRelay changes are documented here.
 
 - 端口被占用时 `forgerelay serve` 不再先打印就绪行再以状态 0 退出，而是报告监听失败并以状态 1 退出。
 
+### Removed
+
+- 移除 `node dist/server.js` 直接启动服务的旧入口。它没有运行租约、权限检查和版本记录；请改用 `forgerelay serve`。`dist/server.js` 仍作为模块导出 `createServer`。
+
 ## [1.4.0-beta.1] - 2026-12-18
 
 ### Added

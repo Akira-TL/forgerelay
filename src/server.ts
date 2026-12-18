@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 import { BashOutputStore } from "./activity/history/bash-output-store.js";
@@ -39,9 +37,6 @@ import { RemoteWorkspaceRelay } from "./workspaces/relay/workspace-relay.js";
 import { hostContextDeliveryScopeId, hostConversationScopeId, type HostConversationRequestContext } from "./mcp/request-meta.js";
 import { mcpHandlerRequestContext, type McpHandlerRequestContext } from "./mcp/request-context.js";
 import { createActivityPanelApp } from "./mcp/panel/app.js";
-import { shutdownHttpServer } from "./mcp/server/transport/server-shutdown.js";
-import { renderStartupOutput, resolveStartupStyle } from "./cli/serve/startup-output.js";
-import { buildStartupReport } from "./cli/serve/startup-report.js";
 import { formatPathForPrompt } from "./workspaces/resources/skills.js";
 import { WorkspaceTaskReminderTracker } from "./workspaces/tasks/workspace-task-reminders.js";
 import { WorkspaceTaskStore } from "./workspaces/tasks/workspace-tasks.js";
@@ -750,41 +745,4 @@ export function createServer(
   options: import("./mcp/server/transport/http-server.js").CreateServerOptions = {},
 ) {
   return createHttpServer(config, options, createMcpServer);
-}
-
-async function isMainModule(): Promise<boolean> {
-  if (!process.argv[1]) return false;
-
-  const modulePath = await realpath(fileURLToPath(import.meta.url));
-  const entrypointPath = await realpath(process.argv[1]);
-  return modulePath === entrypointPath;
-}
-
-if (await isMainModule()) {
-  const { app, config, close, subagentProviders } = createServer();
-  const httpServer = app.listen(config.port, config.host, (error?: Error) => {
-    if (error) {
-      console.error(`forgerelay could not listen on ${config.host}:${config.port}: ${error.message}`);
-      void close().catch(() => undefined).finally(() => process.exit(1));
-      return;
-    }
-    const report = buildStartupReport(config, { version: FORGERELAY_VERSION, subagentProviders });
-    for (const line of renderStartupOutput(report, resolveStartupStyle(process.stdout))) console.log(line);
-  });
-
-  let shuttingDown = false;
-  const shutdown = async () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    await shutdownHttpServer(httpServer, close);
-    process.exit(0);
-  };
-  const handleShutdown = () => {
-    void shutdown().catch((error) => {
-      console.error("forgerelay shutdown failed", error);
-      process.exit(1);
-    });
-  };
-  process.once("SIGINT", handleShutdown);
-  process.once("SIGTERM", handleShutdown);
 }
