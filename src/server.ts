@@ -40,7 +40,8 @@ import { hostContextDeliveryScopeId, hostConversationScopeId, type HostConversat
 import { mcpHandlerRequestContext, type McpHandlerRequestContext } from "./mcp/request-context.js";
 import { createActivityPanelApp } from "./mcp/panel/app.js";
 import { shutdownHttpServer } from "./mcp/server/transport/server-shutdown.js";
-import { renderStartupLines, writeStartupLines } from "./cli/serve/startup-output.js";
+import { renderStartupOutput, resolveStartupStyle } from "./cli/serve/startup-output.js";
+import { buildStartupReport } from "./cli/serve/startup-report.js";
 import { formatPathForPrompt } from "./workspaces/resources/skills.js";
 import { WorkspaceTaskReminderTracker } from "./workspaces/tasks/workspace-task-reminders.js";
 import { WorkspaceTaskStore } from "./workspaces/tasks/workspace-tasks.js";
@@ -762,15 +763,8 @@ async function isMainModule(): Promise<boolean> {
 if (await isMainModule()) {
   const { app, config, close, subagentProviders } = createServer();
   const httpServer = app.listen(config.port, config.host, () => {
-    writeStartupLines(renderStartupLines({
-      host: config.host,
-      port: config.port,
-      publicBaseUrl: config.publicBaseUrl,
-      allowedRoots: config.allowedRoots,
-      allowedHosts: config.allowedHosts,
-      logging: config.logging,
-      ...(config.subagents ? { subagentProviders } : {}),
-    }));
+    const report = buildStartupReport(config, { version: FORGERELAY_VERSION, subagentProviders });
+    for (const line of renderStartupOutput(report, resolveStartupStyle(process.stdout))) console.log(line);
   });
 
   let shuttingDown = false;

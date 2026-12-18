@@ -53,7 +53,8 @@ import {
 import { parseServeCommandArgs } from "./cli/core/serve-options.js";
 import { runRelayCommand } from "./cli/connect/relay.js";
 import { runSystemStatus } from "./cli/system/status.js";
-import { renderStartupLines, writeStartupLines } from "./cli/serve/startup-output.js";
+import { renderStartupOutput, resolveStartupStyle } from "./cli/serve/startup-output.js";
+import { buildStartupReport } from "./cli/serve/startup-report.js";
 import {
   assertSupportedNode,
   checkGitAvailable,
@@ -262,18 +263,12 @@ async function serve(
   }
   const { app, close, subagentProviders } = server;
   const httpServer = app.listen(config.port, config.host, () => {
-    writeStartupLines(renderStartupLines({
-      host: config.host,
-      port: config.port,
-      publicBaseUrl: config.publicBaseUrl,
-      allowedRoots: config.allowedRoots,
-      allowedHosts: config.allowedHosts,
-      commandShell: formatCommandShellRuntime(config.commandShellRuntime),
-      runtimePrivilege: formatRuntimePrivilege(runtimePrivilege),
-      logging: config.logging,
+    const report = buildStartupReport(config, {
+      version: installedForgeRelayVersion(),
+      subagentProviders,
       diagnosticsPath: diagnostics.path,
-      ...(config.subagents ? { subagentProviders } : {}),
-    }));
+    });
+    for (const line of renderStartupOutput(report, resolveStartupStyle(output))) console.log(line);
   });
 
   let shuttingDown = false;

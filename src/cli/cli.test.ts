@@ -232,9 +232,12 @@ try {
   );
 
   assert.match(result.stdout, new RegExp(`forgerelay listening on http://127\\.0\\.0\\.1:${cliPort}/relay/mcp`));
-  assert.match(result.stdout, /client-facing base url: https:\/\/cli-one\.example\.com\/relay/);
-  assert.ok(result.stdout.includes(`allowed roots: ${cliRootA}, ${cliRootB}`));
-  assert.match(result.stdout, /allowed hosts: .*cli-one\.example\.com.*cli-two\.example\.com/);
+  assert.match(result.stdout, /^ {2}Client-facing MCP {3}https:\/\/cli-one\.example\.com\/relay\/mcp$/m);
+  assert.match(result.stdout, /^ {22}https:\/\/cli-two\.example\.com\/alternate\/mcp$/m);
+  assert.ok(result.stdout.includes(`  Allowed roots       ${cliRootA}\n${" ".repeat(22)}${cliRootB}\n`));
+  assert.match(result.stdout, /Allowed hosts .*cli-one\.example\.com.*cli-two\.example\.com/s);
+  assert.doesNotMatch(result.stdout, new RegExp(String.fromCharCode(27)));
+  assert.doesNotMatch(result.stdout, /test-owner-token-that-is-long-enough/);
   assert.doesNotMatch(result.stdout, /persisted\.example\.com|environment\.example\.com/);
   assert.equal(readFileSync(configPath, "utf8"), persistedConfig);
   assert.equal(readFileSync(authPath, "utf8"), persistedAuth);
