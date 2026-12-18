@@ -4,6 +4,28 @@ All notable ForgeRelay changes are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- 外部 provider 会话（External Provider Session）控制：`subagent.session` 新增 `discover`、`read`、`deliver`、`bind`、`stop_external`，按提供方用 `externalProviderSessions` 开启，取值 `off`（默认）、`read`、`write`。被其他进程持有的会话只接受投递和读取，不会被 ForgeRelay 续接；未被持有的会话可以绑定为 Subagent Session，之后沿用现有生命周期。决定与边界见 ADR-0010。
+  - Claude Code：用 `claude agents --json` 判定持有与忙闲，经会话收件套接字投递（只对已验证的 `peerProtocol` 投递），后台会话可用 `claude stop` 停止。
+  - Codex：持有状态来自本机 app-server 守护进程，经 `codex queue` 向守护进程已加载的线程投递；绑定在 Linux/WSL 上用 `/proc/locks` 预检线程写锁，执行时由 Codex 自身写锁仲裁，冲突报告为 `subagent.external_session_held`（需要 Codex 0.147.0 及以上）。
+  - OpenCode 无法可靠判定持有状态，发现与绑定会拒绝；Cursor、Copilot 不提供该能力。
+- Subagent Run 事件：`subagent.session` 新增 `events`，按游标读取 ForgeRelay 执行的 Run 中归一化后的消息、工具调用、工具结果和错误；每个 Session 只保留最新一次 Run 的事件，并有大小上限。目前 Claude Code 提供事件。
+- 可选的 `@anthropic-ai/claude-agent-sdk`：读取 Claude 会话记录、列出与绑定未被持有的 Claude 会话需要它。它是可选 peer 依赖，不随 ForgeRelay 安装；未安装时 `discover` 仍列出被持有的会话并带 `incomplete.reason`，`read` 返回不支持并说明需要安装。
+
+### Changed
+
+- Claude Code 子 Agent 改用 `--output-format stream-json --verbose` 运行，以便产出运行事件。
+- ForgeRelay 启动的 `claude` 会去掉从父会话继承的宿主代管凭据标记（`CLAUDE_CODE_HOST_AUTH_ENV_VAR`、`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`），改为使用用户自己的 Claude Code 配置（例如 `~/.claude/settings.json` 中的网关）。
+- 本地状态数据库新增迁移 20–23；检查点状态升级为版本 2，写入后旧版本 ForgeRelay 无法读取，不支持降级。
+
+### Fixed
+
+- 子 Agent 提示词此前从未写入提供方的标准输入，自 0.10.0 起所有真实的 Codex、Claude、OpenCode 子 Agent 执行都会停在运行中；现在写入后关闭标准输入。
+- 非英文区域设置（例如中文）下，`open_workspace` 打开非 Git 目录时无法识别 Git 的本地化报错而失败；现在以 C 区域设置调用 `git rev-parse`。
+- 会话健康统计“检查点之后的轮次”改用单调的 Host Turn 序号，系统时间回跳时不再多算；复合工作区活动列表在每个来源内保持记录顺序。
+- MCP HTTP 请求体上限从 express 默认的 100 KB 提高到与 MCP SDK 一致的 4 MB，较大的工具调用不再报 `PayloadTooLargeError`。
+
 ## [1.3.6-beta.2] - 2026-11-06
 
 ### Fixed
