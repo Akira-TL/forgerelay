@@ -4,6 +4,18 @@ All notable ForgeRelay changes are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `forgerelay serve` 与 `forgerelay init` 显示升级提醒：每个实例在状态目录的 `run-version.json` 中记录上次运行的版本，启动时列出跨过的版本登记的升级说明、本次实际执行的状态数据库迁移，以及降级警告；启用 `externalProviderSessions.claude` 但解析不到 `@anthropic-ai/claude-agent-sdk` 时每次启动都会提示。
+
+### Changed
+
+- `forgerelay serve` 的启动输出改为分组、对齐的报告（地址、访问控制、运行环境、功能、提醒），仅在终端中使用颜色与符号并遵守 `NO_COLOR`。就绪行 `forgerelay listening on http://<host>:<port>/mcp` 保持原格式；原先的 `client-facing base url:`、`allowed roots:` 等散行不再输出，`FORGERELAY_ALLOWED_HOSTS=*` 警告改为写入 stdout 的提醒部分。
+
+### Fixed
+
+- 端口被占用时 `forgerelay serve` 不再先打印就绪行再以状态 0 退出，而是报告监听失败并以状态 1 退出。
+
 ## [1.4.0-beta.1] - 2026-12-18
 
 ### Added

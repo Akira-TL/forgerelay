@@ -108,7 +108,7 @@ The public environment-variable prefix is `FORGERELAY_*`.
 | `FORGERELAY_PUBLIC_BASE_URL` | One public base URL or a comma-separated list. Each URL may include its own routed path prefix; the first URL is canonical. All configured hostnames are added to the derived Host-header allowlist. |
 | `FORGERELAY_ALLOWED_HOSTS` | Optional Host-header allowlist override. |
 | `FORGERELAY_OAUTH_OWNER_TOKEN` | Owner password. Must be at least 16 characters. |
-| `FORGERELAY_STATE_DIR` | SQLite state directory. New default: `~/.local/share/forgerelay`. |
+| `FORGERELAY_STATE_DIR` | SQLite state directory. New default: `~/.local/share/forgerelay`. It also holds `run-version.json`, the last-run version record used for upgrade notes (see [Setup › Upgrade notes](setup.md#upgrade-notes)). |
 | `FORGERELAY_WORKTREE_ROOT` | Managed worktree directory. New default: `~/.forgerelay/worktrees`. |
 | `FORGERELAY_WORKFLOW_INSTRUCTIONS` | Replace the built-in workflow policy while retaining the capability contract. |
 | `FORGERELAY_APPEND_INSTRUCTIONS` | Append project/operator workflow policy. |
